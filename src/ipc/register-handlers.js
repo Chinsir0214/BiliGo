@@ -100,9 +100,10 @@ function registerHandlers({
   });
   handle('danmaku:export-ass', request => danmaku.exportAss(danmakuInput(request)));
   handle('danmaku:render-video', request => {
-    const format = request?.format;
+    const { format, smoothFps } = request ?? {};
     if (format !== 'mp4' && format !== 'mkv') throw new TypeError('弹幕视频格式无效');
-    return danmaku.renderVideo({ ...danmakuInput(request, true), format });
+    if (![undefined, false, true, 60, 120].includes(smoothFps)) throw new TypeError('弹幕帧率选项无效');
+    return danmaku.renderVideo({ ...danmakuInput(request, true), format, smoothFps });
   });
   handle('danmaku:preview', request => {
     const time = request?.time;

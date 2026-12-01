@@ -4,6 +4,8 @@ export function createDanmaku(ctx) {
   const { $, api, options, selects, toast } = ctx;
   const panel = $('#danmakuView');
   const recordSelect = $('#studioRecord');
+  const format = $('#studioFormat');
+  const smoothFps = $('#studioSmoothFps');
   const timeline = $('#studioTime');
   const canvas = $('#studioCanvas');
   const hint = $('#studioPreviewHint');
@@ -152,7 +154,11 @@ export function createDanmaku(ctx) {
     syncActions();
     try {
       const output = video
-        ? await api.renderDanmakuVideo({ ...input, format: $('#studioFormat').value })
+        ? await api.renderDanmakuVideo({
+          ...input,
+          format: format.value,
+          smoothFps: smoothFps.disabled || smoothFps.value === 'source' ? false : Number(smoothFps.value)
+        })
         : await api.exportDanmakuAss(input);
       if (input.xml === source.xml && input.video === source.video) {
         outputDir = output.outputDir;
@@ -173,6 +179,9 @@ export function createDanmaku(ctx) {
 
   function bind() {
     recordSelect.addEventListener('change', selectRecord);
+    format.addEventListener('change', () => {
+      smoothFps.customControl.setDisabled(format.value === 'mkv');
+    });
     $('#chooseStudioXml').addEventListener('click', () => choose('xml'));
     $('#chooseStudioVideo').addEventListener('click', () => choose('video'));
     $('#clearStudioVideo').addEventListener('click', () => setLocal(source.xml, undefined));

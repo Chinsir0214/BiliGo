@@ -255,8 +255,31 @@ async function runBrowserProbes() {
       return new Promise((resolve, reject) => { finish = resolve; fail = reject; });
     };
     window.bili.cancelDanmaku = async () => fail(new Error('已取消弹幕视频导出'));
-    $('#studioFormat').previousElementSibling.querySelector('[data-value=mkv]').click();
+    const format = $('#studioFormat').previousElementSibling;
+    const smoothFps = $('#studioSmoothFps');
+    const fpsMenu = smoothFps.previousElementSibling;
+    const fpsButton = fpsMenu.querySelector('.custom-select-button');
+    const smoothDefault = smoothFps.value === '60' && !fpsButton.disabled && fpsButton.getAttribute('aria-label') === '弹幕帧率：60fps 流畅弹幕';
+    content.scrollTop = 0;
+    fpsButton.scrollIntoView({ block: 'nearest' });
+    fpsButton.focus();
+    key('ArrowDown');
+    const fpsButtonTop = fpsButton.getBoundingClientRect().top;
+    const fpsOptionsVisible = [...fpsMenu.querySelectorAll('[role=option]')].every(option => {
+      const rect = option.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      return rect.bottom <= fpsButtonTop && option.contains(document.elementFromPoint(x, rect.top + 2))
+        && option.contains(document.elementFromPoint(x, rect.bottom - 2));
+    });
+    key('End');
+    const keyboardOption = fpsButton.getAttribute('aria-expanded') === 'true' && document.activeElement.textContent === '120fps 流畅弹幕';
+    document.activeElement.click();
+    format.querySelector('.custom-select-button').click();
+    format.querySelector('[data-value=mkv]').click();
+    fpsButton.click();
+    const smoothDisabled = smoothFps.disabled && fpsButton.disabled && fpsButton.getAttribute('aria-expanded') === 'false';
     trigger.click();
+    const mkvRate = request.smoothFps;
     const track = $('#studioTrack');
     const progress = $('#studioProgress');
     const started = request.video === record.files[1] && request.format === 'mkv' && !progress.hidden && track.position === -1 && trigger.disabled;
@@ -265,19 +288,29 @@ async function runBrowserProbes() {
     $('#studioCancel').click();
     await settle();
     const cancelled = progress.hidden && !trigger.disabled && $('#toast').textContent === '已取消合成弹幕视频';
+    format.querySelector('.custom-select-button').click();
+    format.querySelector('[data-value=mp4]').click();
     trigger.click();
-    finish({ outputDir: 'record', outputPath: 'record/video [弹幕].mkv' });
+    const smoothRestored = !smoothFps.disabled && !fpsButton.disabled && fpsButton.textContent === '120fps 流畅弹幕' && request.format === 'mp4';
+    const highRate = request.smoothFps;
+    finish({ outputDir: 'record', outputPath: 'record/video [弹幕].mp4' });
     await settle();
     let folder;
     window.bili.openFolder = async dir => { folder = dir; };
     $('#studioFolder').click();
-    const saved = progress.hidden && !$('#studioFolder').hidden && folder === 'record' && $('#toast').textContent.includes('video [弹幕].mkv');
+    const saved = progress.hidden && !$('#studioFolder').hidden && folder === 'record' && $('#toast').textContent.includes('video [弹幕].mp4');
+    fpsButton.click();
+    fpsMenu.querySelector('[data-value=source]').click();
     trigger.click();
+    const sourceRate = request.smoothFps;
     fail(new Error('编码失败'));
     await settle();
     const failed = progress.hidden && !trigger.disabled && $('#toast').textContent.includes('编码失败');
 
+    fpsButton.click();
+    fpsMenu.querySelector('[data-value="60"]').click();
     trigger.click();
+    const normalRate = request.smoothFps;
     $('#clearStudioVideo').click();
     const folderCleared = $('#studioFolder').hidden;
     window.bili.chooseDanmakuFile = async kind => kind === 'xml' ? 'local/test.xml' : 'local/test.webm';
@@ -285,7 +318,7 @@ async function runBrowserProbes() {
     await settle();
     const ass = $('#studioExport');
     const originalJobNamed = !progress.hidden && progress.querySelector('label').textContent.includes('video.mp4');
-    finish({ outputDir: 'record', outputPath: 'record/video [弹幕].mkv' });
+    finish({ outputDir: 'record', outputPath: 'record/video [弹幕].mp4' });
     await settle();
     const oldOutputIgnored = progress.hidden && $('#studioFolder').hidden;
     const xmlOnly = select.value === '' && trigger.disabled && !ass.disabled && $('#studioXml').title === 'local/test.xml';
@@ -300,6 +333,7 @@ async function runBrowserProbes() {
     await settle();
     const localVideo = !trigger.disabled && $('#studioVideo').title === 'local/test.webm';
     return { jumped, staleHistoryIgnored, autoTime, timelineReady, layoutFits, actionsReachable, debounced, staleIgnored,
+      smoothDefault, fpsOptionsVisible, keyboardOption, smoothDisabled, smoothRestored, rates: { mkvRate, highRate, sourceRate, normalRate },
       started, advanced, cancelled, saved, failed, folderCleared, originalJobNamed, oldOutputIgnored, xmlOnly, assBusy, style, assSaved, localVideo };
   }
   try {
@@ -396,7 +430,7 @@ test('renderer DOM supports controls, dialogs, and download feedback', async t =
     await new Promise(resolveReady => server.listen(0, '127.0.0.1', resolveReady));
     const port = server.address().port;
     const { stdout } = await promisify(execFile)(chrome, [
-      '--headless=new', '--disable-gpu', '--no-first-run', '--disable-extensions', '--window-size=1200,800',
+      '--headless=new', '--disable-gpu', '--no-first-run', '--disable-extensions', '--window-size=1000,700',
       '--user-data-dir=' + profile, '--virtual-time-budget=7500', '--dump-dom',
       'http://127.0.0.1:' + port + '/'
     ], { maxBuffer: 2 * 1024 * 1024, timeout: 15000 });
@@ -463,6 +497,8 @@ test('renderer DOM supports controls, dialogs, and download feedback', async t =
       earlyProgress: 48
     });
     assert.deepEqual(outcome.danmakuStudio, {
+      smoothDefault: true, fpsOptionsVisible: true, keyboardOption: true, smoothDisabled: true, smoothRestored: true,
+      rates: { mkvRate: false, highRate: 120, sourceRate: false, normalRate: 60 },
       jumped: true, staleHistoryIgnored: true, autoTime: true, timelineReady: true, layoutFits: true, actionsReachable: true,
       debounced: true, staleIgnored: true, started: true, advanced: true, cancelled: true, saved: true, failed: true,
       folderCleared: true, originalJobNamed: true, oldOutputIgnored: true, xmlOnly: true, assBusy: true,

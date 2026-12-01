@@ -80,20 +80,24 @@ function createDanmakuService({
   }
 
   async function probeVideo(job, video) {
-    let dimensions;
+    let videoStream;
     let duration;
-    let frameRate;
     const lastLine = await run(job, ['-i', video], undefined, line => {
       const clock = line.match(/^\s*Duration:\s*(\d+:\d+:\d+(?:\.\d+)?)/);
       if (clock) duration = seconds(clock[1]) || undefined;
       const size = line.match(/^\s*Stream #\d+:\d+(?:\[[^\]]*\]|\([^)]*\))*:\s*Video:.*?[, ]([1-9]\d*)x([1-9]\d*)(?=[ ,\[]|$)/);
-      if (!dimensions && size && !line.includes('(attached pic)')) {
-        dimensions = { width: +size[1], height: +size[2] };
-        frameRate = Number(line.match(/,\s*([\d.]+) fps\b/)?.[1]);
+      if (!videoStream && size && !line.includes('(attached pic)')) {
+        const reportedFps = line.match(/,\s*(\d+(?:\.\d+)?) fps\b/);
+        const rate = reportedFps ?? line.match(/,\s*(\d+(?:\.\d+)?) tbr\b/);
+        videoStream = {
+          width: +size[1], height: +size[2],
+          fps: rate && Number(rate[1]),
+          previewFps: reportedFps && Number(reportedFps[1])
+        };
       }
     }, true);
-    if (!dimensions) throw new Error(`未能读取视频画面信息：${lastLine}`);
-    return { ...dimensions, duration, frameRate };
+    if (!videoStream) throw new Error(`未能读取视频画面信息：${lastLine}`);
+    return { ...videoStream, duration };
   }
 
   async function compile(job, { xml, video, style }) {
@@ -114,8 +118,8 @@ function createDanmakuService({
   }
 
   async function render(job, request) {
-    const { outputDir, video, format } = request;
-    const { ass, metadata: { duration } } = await compile(job, request);
+    const { outputDir, video, format, smoothFps = false } = request;
+    const { ass, metadata: { duration, fps } } = await compile(job, request);
     const workspace = makeWorkspace({ destinationRoot: outputDir, taskId: randomUUID() });
     try {
       const output = path.join(workspace.stageDir, `${path.parse(video).name} [弹幕].${format}`);
@@ -123,7 +127,10 @@ function createDanmakuService({
       if (format === 'mkv') {
         args.push('-i', 'danmaku.ass', '-map', '0:v', '-map', '0:a?', '-map', '1:0', '-c', 'copy', '-disposition:s:0', 'default');
       } else {
-        args.push('-map', '0:V:0', '-map', '0:a?', '-vf', 'ass=danmaku.ass', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p');
+        const targetFps = smoothFps === true ? 60 : smoothFps;
+        const filter = format === 'mp4' && targetFps && (fps === null || fps < targetFps - 0.5)
+          ? `fps=${targetFps},ass=danmaku.ass` : 'ass=danmaku.ass';
+        args.push('-map', '0:V:0', '-map', '0:a?', '-vf', filter, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p');
         if (/\.(mp4|mov)$/i.test(video)) args.push('-c:a', 'copy');
         else args.push('-c:a', 'aac', '-b:a', '192k');
       }
@@ -164,7 +171,7 @@ function createDanmakuService({
     const { ass, duration, previewTime, metadata } = await compile(job, request);
     // FFmpeg rounds stderr duration to centiseconds. Seek just before the last frame's PTS.
     const lastTime = request.video && metadata.duration
-      ? Math.max(0, duration - 1 / (metadata.frameRate || 25) - 0.01) : duration;
+      ? Math.max(0, duration - 1 / (metadata.previewFps || 25) - 0.01) : duration;
     const time = Math.min(request.time ?? previewTime, lastTime);
     const timestamp = time.toFixed(6);
     const input = request.video ? ['-ss', timestamp, '-i', request.video]

@@ -494,13 +494,20 @@ test('danmaku IPC validates sources, styles and time and determines its own outp
   assert.throws(() => fixture.invoke('danmaku:export-ass', { xml: video }), /XML文件无效/);
   assert.throws(() => fixture.invoke('danmaku:render-video', { xml, format: 'mkv' }), /视频路径无效/);
   assert.throws(() => fixture.invoke('danmaku:render-video', { xml, video, format: 'avi' }), /格式无效/);
+  for (const smoothFps of [null, 1, 30, 59.94, 144, NaN, 'false', '60', '120']) {
+    assert.throws(() => fixture.invoke('danmaku:render-video', { xml, video, format: 'mp4', smoothFps }), TypeError);
+  }
   for (const style of [{ opacity: NaN }, { scrollDuration: 15 }, { displayArea: -1 }, { fontSize: '40' }]) {
     assert.throws(() => fixture.invoke('danmaku:preview', { xml, style }), /样式参数无效/);
   }
   assert.throws(() => fixture.invoke('danmaku:preview', { xml, time: Infinity }), /预览时间无效/);
   const style = { opacity: 0.5, fontSize: 32, scrollDuration: 7, displayArea: 0.75 };
   fixture.invoke('danmaku:render-video', { xml, video, format: 'mkv', style: { ...style, width: 1 }, outputDir: '/elsewhere' });
-  assert.deepEqual(renderVideo.mock.calls[0].arguments, [{ xml, video, format: 'mkv', style, outputDir: videos }]);
+  assert.deepEqual(renderVideo.mock.calls[0].arguments, [{ xml, video, format: 'mkv', smoothFps: undefined, style, outputDir: videos }]);
+  for (const smoothFps of [true, false, 60, 120]) {
+    fixture.invoke('danmaku:render-video', { xml, video, format: 'mp4', smoothFps });
+    assert.equal(renderVideo.mock.calls.at(-1).arguments[0].smoothFps, smoothFps);
+  }
   fixture.invoke('danmaku:preview', { xml, video, time: 3.5, outputDir: videos });
   assert.deepEqual(preview.mock.calls[0].arguments, [{ xml, video, style: {}, time: 3.5, outputDir: fixture.downloadDir }]);
 });

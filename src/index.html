@@ -291,6 +291,14 @@
                   <option value="mkv">MKV（封装可开关字幕）</option>
                 </select>
               </label>
+              <label>
+                <span data-label>弹幕帧率</span>
+                <select id="studioSmoothFps">
+                  <option value="source">源帧率</option>
+                  <option value="60" selected>60fps 流畅弹幕</option>
+                  <option value="120">120fps 流畅弹幕</option>
+                </select>
+              </label>
               <div class="studio-actions">
                 <button type="button" id="studioExport" class="ghost-button" disabled>导出字幕（.ass）</button>
                 <button type="button" id="studioRender" class="primary-button" disabled>合成弹幕视频</button>

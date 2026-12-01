@@ -80,10 +80,10 @@ test('exports ASS with the selected style, dimensions and duration of a paired v
   assert.equal(fs.readFileSync(outputPath, 'utf8'), xmlToAss(sourceXml, { ...style, width: 1280, height: 720, duration: 3 }));
 });
 
-for (const [format, ext] of [['mp4', 'mp4'], ['mp4', 'mov'], ['mp4', 'webm'], ['mkv', 'mkv']]) {
+for (const [format, ext, smoothFps] of [['mp4', 'mp4'], ['mp4', 'mov'], ['mp4', 'webm'], ['mkv', 'mkv', 120]]) {
   test(`renders ${ext} into a separate ${format} with the requested streams and codecs`, async t => {
     const h = setup(t, { ext });
-    const { outputPath, outputDir } = await h.renderVideo({ ...h.request, format });
+    const { outputPath, outputDir } = await h.renderVideo({ ...h.request, format, smoothFps });
     assert.equal(fs.existsSync(path.join(outputDir, '.biligo-staging')), false);
     assert.equal(outputDir, h.outputDir);
     assert.equal(outputPath, path.join(h.outputDir, `${path.parse(h.video).name} [弹幕].${format}`));
@@ -105,6 +105,39 @@ for (const [format, ext] of [['mp4', 'mp4'], ['mp4', 'mov'], ['mp4', 'webm'], ['
       assert.deepEqual(args, ['-i', h.video, '-map', '0:V:0', '-map', '0:a?', '-vf', 'ass=danmaku.ass', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', ...codec]);
     }
     assert.deepEqual(h.progress, [0, 40, 100].map(percent => ({ percent })));
+  });
+}
+
+const nativeFilter = 'ass=danmaku.ass';
+const filter60 = 'fps=60,ass=danmaku.ass';
+const filter120 = 'fps=120,ass=danmaku.ass';
+for (const [rate, smoothFps, expectedFilter] of [
+  ['24 fps', 60, filter60],
+  ['30 fps', true, filter60],
+  ['59.5 fps', 60, nativeFilter],
+  ['59.94 fps', 60, nativeFilter],
+  ['60 fps', 60, nativeFilter],
+  ['120 fps', 60, nativeFilter],
+  ['24 fps', 120, filter120],
+  ['30 fps', 120, filter120],
+  ['60 fps', 120, filter120],
+  ['119.49 fps', 120, filter120],
+  ['119.5 fps', 120, nativeFilter],
+  ['119.88 fps', 120, nativeFilter],
+  ['120 fps', 120, nativeFilter],
+  ['144 fps', 120, nativeFilter],
+  ['30 fps', false, nativeFilter],
+  ['30 tbr, 120 fps', true, nativeFilter],
+  ['120 tbr', true, nativeFilter],
+  ['1k tbn', 60, filter60],
+  ['1k tbn', 120, filter120]
+]) {
+  test(`selects the MP4 filter for ${rate} with smoothFps=${smoothFps}`, async t => {
+    const probe = metadata.replace('25 fps', rate) + '  Stream #0:1: Video: h264, 1920x1080, 120 fps\n';
+    const h = setup(t, { probe });
+    await h.renderVideo({ ...h.request, format: 'mp4', smoothFps });
+    const { args } = h.calls[1];
+    assert.equal(args[args.indexOf('-vf') + 1], expectedFilter);
   });
 }
 
@@ -181,6 +214,12 @@ test('the end of the timeline still seeks the last frame of a 35-frame 24000/100
   const frameSeconds = 1001 / 24000;
   assert.ok(time > 33 * frameSeconds && time <= 34 * frameSeconds);
   assert.deepEqual(h.calls[1].args.slice(2, 6), ['-ss', time.toFixed(6), '-i', h.video]);
+});
+
+test('keeps the preview seek fallback when FFmpeg only reports tbr', async t => {
+  const h = setup(t, { probe: metadata.replace('25 fps', '120 tbr') });
+  await h.preview({ ...h.request, time: 10 });
+  assert.deepEqual(h.calls[1].args.slice(2, 4), ['-ss', '9.950000']);
 });
 
 test('superseding a preview stops only its process and both previews clean up their files', async t => {

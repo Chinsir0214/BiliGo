@@ -1,5 +1,19 @@
 # 更新日志 · Changelog
 
+## 1.7.1
+
+### 简体中文
+
+- 弹幕工坊烧录 MP4 时，可在「弹幕帧率」中选择「源帧率」「60fps 流畅弹幕」（默认）或「120fps 流畅弹幕」。
+- 选择 60fps 或 120fps 后，BiliGo 会先复制低帧率视频的画面，再在每一帧上绘制弹幕，让 24fps、30fps 视频中的滚动弹幕移动得更平滑。已达到或超过目标帧率的视频会保留原帧率。
+- 切换到 MKV 会暂时禁用帧率菜单。BiliGo 会直接复制视频，并添加可开关的弹幕字幕轨。切回 MP4 后会恢复之前的选择。
+
+### English
+
+- When burning comments into an MP4 in Danmaku Studio, you can keep the source frame rate or choose 60 fps (the default) or 120 fps.
+- At 60 or 120 fps, BiliGo duplicates frames from lower-frame-rate videos before drawing comments on each frame. Comments scroll more smoothly on 24 and 30 fps footage. Videos already at or above the target keep their original frame rate.
+- Switching to MKV disables the frame rate menu. BiliGo copies the video and adds a subtitle track you can turn on or off. Switching back to MP4 restores your previous selection.
+
 ## 1.7.0
 
 ### 简体中文

@@ -343,6 +343,10 @@
   flex-wrap: wrap;
 }
 
+.studio-preview label:has(> #studioSmoothFps) .custom-select-menu {
+  inset-block: auto calc(100% + 7px);
+}
+
 .studio-sliders {
   display: grid;
   gap: 4px;
