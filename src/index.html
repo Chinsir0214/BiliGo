@@ -29,6 +29,10 @@
             <span data-icon="history" aria-hidden="true"></span>
             <span data-label>任务记录</span>
           </button>
+          <button type="button" class="nav-item" data-view="danmaku">
+            <span data-icon="danmaku" aria-hidden="true"></span>
+            <span data-label>弹幕工坊</span>
+          </button>
           <button type="button" class="nav-item" data-view="settings">
             <span data-icon="settings" aria-hidden="true"></span>
             <span data-label>应用设置</span>
@@ -231,17 +235,72 @@
                 </button>
               </div>
             </div>
-            <div id="danmakuProgress" class="danmaku-progress" hidden>
-              <label id="danmakuProgressTitle" for="danmakuProgressTrack"></label>
-              <span id="danmakuPercent" aria-hidden="true"></span>
-              <button type="button" id="cancelDanmaku" class="ghost-button" aria-label="取消合成弹幕视频">取消</button>
-              <progress id="danmakuProgressTrack" class="progress-track" max="100" tabindex="-1"></progress>
-            </div>
             <div id="historyList" class="history-list" role="group" aria-label="任务记录">
               <div class="empty-state compact">
                 <div class="empty-icon" data-icon="history" aria-hidden="true"></div>
                 <strong>暂无历史记录</strong>
                 <span>完成任务后，记录会显示在这里</span>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section id="danmakuView" class="view">
+          <div class="studio-layout simple-panel">
+            <div class="input-card studio-controls">
+              <h2>输入文件</h2>
+              <label>
+                <span data-label>任务记录</span>
+                <select id="studioRecord"><option value="">选择本地文件</option></select>
+              </label>
+              <div class="studio-file">
+                <button type="button" id="chooseStudioXml" class="ghost-button settings-button">选择 XML</button>
+                <span id="studioXml">未选择弹幕 XML</span>
+              </div>
+              <div class="studio-file">
+                <button type="button" id="chooseStudioVideo" class="ghost-button settings-button">选择视频</button>
+                <span id="studioVideo">未选择视频（可选）</span>
+                <button type="button" id="clearStudioVideo" class="icon-button" aria-label="移除视频" hidden>移除</button>
+              </div>
+              <h2>弹幕样式</h2>
+              <div class="studio-sliders">
+                <label for="displayArea">显示区域 <output for="displayArea">50%</output></label>
+                <input id="displayArea" type="range" min="0.25" max="1" step="0.25" value="0.5" />
+                <label for="fontSize">基准字号（1080p） <output for="fontSize">40 px</output></label>
+                <input id="fontSize" type="range" min="24" max="64" value="40" />
+                <label for="opacity">不透明度 <output for="opacity">80%</output></label>
+                <input id="opacity" type="range" min="0.1" max="1" step="0.05" value="0.8" />
+                <label for="scrollDuration">滚动时长 <output for="scrollDuration">9 秒</output></label>
+                <input id="scrollDuration" type="range" min="6" max="14" value="9" />
+              </div>
+            </div>
+            <div class="input-card studio-preview">
+              <h2>单帧预览</h2>
+              <div class="studio-frame">
+                <canvas id="studioCanvas" aria-label="当前样式的弹幕预览" role="img" hidden></canvas>
+                <span id="studioPreviewHint" role="status">选择弹幕 XML 后显示预览</span>
+              </div>
+              <div class="studio-sliders">
+                <label for="studioTime">预览时间 <output for="studioTime">0:00</output></label>
+                <input id="studioTime" type="range" min="0" max="0" value="0" step="0.1" disabled />
+              </div>
+              <h2>导出</h2>
+              <label>
+                <span data-label>视频格式</span>
+                <select id="studioFormat">
+                  <option value="mp4">MP4（烧录进画面）</option>
+                  <option value="mkv">MKV（封装可开关字幕）</option>
+                </select>
+              </label>
+              <div class="studio-actions">
+                <button type="button" id="studioExport" class="ghost-button" disabled>导出字幕（.ass）</button>
+                <button type="button" id="studioRender" class="primary-button" disabled>合成弹幕视频</button>
+                <button type="button" id="studioFolder" class="icon-button" hidden>打开输出目录</button>
+              </div>
+              <div id="studioProgress" class="danmaku-progress" hidden>
+                <label for="studioTrack">正在合成视频</label>
+                <span id="studioPercent" aria-hidden="true"></span>
+                <button type="button" id="studioCancel" class="icon-button">取消合成</button>
+                <progress id="studioTrack" class="progress-track" max="100"></progress>
               </div>
             </div>
           </div>
@@ -464,21 +523,6 @@
           <button type="button" id="confirmClearHistory" class="primary-button settings-button">
             <span data-label>清空历史</span>
           </button>
-        </div>
-      </div>
-    </div>
-    <div id="danmakuVideoModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="danmakuVideoTitle" tabindex="-1">
-      <div class="modal-card">
-        <button type="button" id="closeDanmakuVideo" class="modal-close" aria-label="关闭">
-          <span data-icon="dismiss" aria-hidden="true"></span>
-        </button>
-        <h2 id="danmakuVideoTitle">合成弹幕视频</h2>
-        <div class="danmaku-formats" role="radiogroup" aria-label="输出格式">
-          <label for="danmakuMp4"><input id="danmakuMp4" type="radio" name="danmakuFormat" value="mp4" checked />烧录进画面 (MP4)</label>
-          <label for="danmakuMkv"><input id="danmakuMkv" type="radio" name="danmakuFormat" value="mkv" />封装可开关字幕 (MKV)</label>
-        </div>
-        <div class="confirm-actions">
-          <button type="button" id="confirmDanmakuVideo" class="primary-button settings-button">开始合成</button>
         </div>
       </div>
     </div>

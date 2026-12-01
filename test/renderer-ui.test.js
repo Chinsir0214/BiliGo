@@ -15,12 +15,12 @@ async function runBrowserProbes() {
   const settle = () => new Promise(resolve => setTimeout(resolve, 0));
   const key = (key, shiftKey = false) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
   const shell = document.querySelector('.app-shell');
-  async function waitFor(predicate, message) {
+  async function waitFor(predicate, message, tick = () => new Promise(resolve => setTimeout(resolve, 10))) {
     const deadline = performance.now() + 1500;
     while (!predicate()) {
       if (performance.now() >= deadline)
         throw new Error(message);
-      await new Promise(resolve => setTimeout(resolve, 10));
+      await tick();
     }
   }
   async function customSelects() {
@@ -185,57 +185,122 @@ async function runBrowserProbes() {
       batches, completedTaskAbsent: !$('[data-task=submitted-0]'), earlyProgress: progress?.value
     };
   }
-  async function historyExports() {
+  async function danmakuStudio() {
     const $ = selector => document.querySelector(selector);
-    const record = { id: 'danmaku', title: '第一集', files: ['video.xml', 'video.mp4'] };
-    window.bili.history = async () => [record];
+    const record = { id: 0, title: '第一集', files: ['record/video.xml', 'record/video.mp4'] };
+    const records = [record, { id: 'audio', files: ['song.m4a'] }];
+    const fixtureCanvas = document.createElement('canvas');
+    fixtureCanvas.width = 1920;
+    fixtureCanvas.height = 1080;
+    const jpeg = fixtureCanvas.toDataURL('image/jpeg').split(',')[1];
+    const bytes = Uint8Array.from(atob(jpeg), char => char.charCodeAt(0));
+    const previews = [];
+    window.bili.previewDanmaku = data => new Promise((resolve, reject) => previews.push({ data, resolve, reject }));
+    const frame = { time: 7.5, duration: 30, bytes };
+
+    let rejectRead;
+    window.bili.history = () => new Promise((resolve, reject) => { rejectRead = reject; });
+    $('.nav-item[data-view=danmaku]').click();
+    window.bili.history = async () => records;
     $('[data-view=history]').click();
     await settle();
-    let finish;
-    window.bili.exportDanmakuAss = () => new Promise(resolve => { finish = resolve; });
-    const ass = $('[data-export-ass]');
-    const progress = $('#danmakuProgress');
-    ass.click();
-    const assBusy = ass.disabled && progress.hidden;
-    finish({ outputPath: 'video.ass' });
+    $('[data-danmaku-record]').click();
     await settle();
-    const assSaved = !ass.disabled && $('#toast').textContent.includes('video.ass');
-    const trigger = $('[data-render-video]');
-    const dialog = $('#danmakuVideoModal');
-    trigger.click();
-    const modalFocused = shell.inert && document.activeElement.id === 'danmakuMp4';
-    key('Escape');
-    const dismissed = dialog.classList.contains('hidden') && document.activeElement === trigger;
-    let request, fail;
+    rejectRead(new Error('过期的记录读取'));
+    await settle();
+    const staleHistoryIgnored = !$('#toast').textContent.includes('过期的记录读取');
+    const select = $('#studioRecord');
+    const trigger = $('#studioRender');
+    const jumped = $('.nav-item[aria-current=page]').dataset.view === 'danmaku' && $('#danmakuView').classList.contains('active-view')
+      && $('#pageEyebrow').textContent === 'DANMAKU STUDIO / 03' && $('#pageTitle').textContent === '弹幕工坊'
+      && select.value === String(record.id) && select.options.length === 2 && $('#studioXml').title === record.files[0]
+      && $('#studioVideo').title === record.files[1] && !trigger.disabled;
+    await waitFor(() => previews.length === 1, 'initial preview missing');
+    const autoTime = previews[0].data.time === undefined;
+    previews[0].resolve(frame);
+    const canvas = $('#studioCanvas');
+    // Network turns let the real JPEG decoder finish while Chrome runs timers on a virtual clock.
+    await waitFor(() => !canvas.hidden, 'preview image missing', () => fetch('/probe.js', { method: 'HEAD', cache: 'no-store' }));
+    const time = $('#studioTime');
+    const timelineReady = time.value === '7.5' && time.max === '30' && !time.disabled;
+    const content = $('.main-content');
+    const controls = $('.studio-controls').getBoundingClientRect();
+    const preview = $('.studio-preview').getBoundingClientRect();
+    const frameBox = $('.studio-frame');
+    const layoutFits = (window.innerWidth > 950 ? controls.right <= preview.left : controls.bottom <= preview.top)
+      && content.scrollWidth === content.clientWidth && canvas.width === 1920 && canvas.height === 1080
+      && canvas.clientWidth > 0 && canvas.clientHeight > 0
+      && canvas.clientWidth <= frameBox.clientWidth && canvas.clientHeight <= frameBox.clientHeight;
+    trigger.scrollIntoView({ block: 'center' });
+    const bounds = trigger.getBoundingClientRect();
+    const actionsReachable = bounds.top >= 0 && bounds.bottom <= window.innerHeight;
+    function adjust(input, value) {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    }
+    adjust($('#fontSize'), 50);
+    adjust($('#fontSize'), 48);
+    adjust(time, 12);
+    await waitFor(() => previews.length === 2, 'adjusted preview missing');
+    const debounced = previews[1].data.style.fontSize === 48 && previews[1].data.time === 12;
+    adjust(time, 15);
+    previews[1].reject(new Error('superseded'));
+    await waitFor(() => previews.length === 3, 'latest preview missing');
+    const staleIgnored = !$('#studioCanvas').hidden && previews[2].data.time === 15;
+    previews[2].resolve({ ...frame, time: 15 });
+
+    let finish, fail, request;
     window.bili.renderDanmakuVideo = data => {
       request = data;
       return new Promise((resolve, reject) => { finish = resolve; fail = reject; });
     };
     window.bili.cancelDanmaku = async () => fail(new Error('已取消弹幕视频导出'));
+    $('#studioFormat').previousElementSibling.querySelector('[data-value=mkv]').click();
     trigger.click();
-    $('#danmakuMkv').click();
-    $('#confirmDanmakuVideo').click();
-    const track = $('#danmakuProgressTrack');
-    const started = request.recordId === record.id && request.format === 'mkv' && dialog.classList.contains('hidden')
-      && !shell.inert && !progress.hidden && track.position === -1 && trigger.disabled;
-    window.emitBili('danmaku:progress', { recordId: 'other', percent: 78 });
-    const ignoredOther = track.position === -1;
-    window.emitBili('danmaku:progress', { recordId: record.id, percent: 62 });
-    const advanced = track.value === 62 && $('#danmakuPercent').textContent === '62%';
-    $('#cancelDanmaku').click();
+    const track = $('#studioTrack');
+    const progress = $('#studioProgress');
+    const started = request.video === record.files[1] && request.format === 'mkv' && !progress.hidden && track.position === -1 && trigger.disabled;
+    window.emitBili('danmaku:progress', { percent: 62 });
+    const advanced = track.value === 62 && $('#studioPercent').textContent === '62%';
+    $('#studioCancel').click();
     await settle();
     const cancelled = progress.hidden && !trigger.disabled && $('#toast').textContent === '已取消合成弹幕视频';
     trigger.click();
-    $('#confirmDanmakuVideo').click();
-    finish({ outputPath: 'video [弹幕].mp4' });
+    finish({ outputDir: 'record', outputPath: 'record/video [弹幕].mkv' });
     await settle();
-    const saved = request.format === 'mp4' && progress.hidden && $('#toast').textContent.includes('video [弹幕].mp4');
+    let folder;
+    window.bili.openFolder = async dir => { folder = dir; };
+    $('#studioFolder').click();
+    const saved = progress.hidden && !$('#studioFolder').hidden && folder === 'record' && $('#toast').textContent.includes('video [弹幕].mkv');
     trigger.click();
-    $('#confirmDanmakuVideo').click();
     fail(new Error('编码失败'));
     await settle();
     const failed = progress.hidden && !trigger.disabled && $('#toast').textContent.includes('编码失败');
-    return { assBusy, assSaved, modalFocused, dismissed, started, ignoredOther, advanced, cancelled, saved, failed };
+
+    trigger.click();
+    $('#clearStudioVideo').click();
+    const folderCleared = $('#studioFolder').hidden;
+    window.bili.chooseDanmakuFile = async kind => kind === 'xml' ? 'local/test.xml' : 'local/test.webm';
+    $('#chooseStudioXml').click();
+    await settle();
+    const ass = $('#studioExport');
+    const originalJobNamed = !progress.hidden && progress.querySelector('label').textContent.includes('video.mp4');
+    finish({ outputDir: 'record', outputPath: 'record/video [弹幕].mkv' });
+    await settle();
+    const oldOutputIgnored = progress.hidden && $('#studioFolder').hidden;
+    const xmlOnly = select.value === '' && trigger.disabled && !ass.disabled && $('#studioXml').title === 'local/test.xml';
+    window.bili.exportDanmakuAss = data => { request = data; return new Promise(resolve => { finish = resolve; }); };
+    ass.click();
+    const assBusy = ass.disabled && progress.hidden && !request.video && request.xml === 'local/test.xml';
+    const style = request.style;
+    finish({ outputDir: 'local', outputPath: 'local/test.ass' });
+    await settle();
+    const assSaved = !ass.disabled && $('#toast').textContent.includes('local/test.ass');
+    $('#chooseStudioVideo').click();
+    await settle();
+    const localVideo = !trigger.disabled && $('#studioVideo').title === 'local/test.webm';
+    return { jumped, staleHistoryIgnored, autoTime, timelineReady, layoutFits, actionsReachable, debounced, staleIgnored,
+      started, advanced, cancelled, saved, failed, folderCleared, originalJobNamed, oldOutputIgnored, xmlOnly, assBusy, style, assSaved, localVideo };
   }
   try {
     await import('/renderer/main.mjs');
@@ -243,7 +308,7 @@ async function runBrowserProbes() {
       await new Promise(resolve => window.addEventListener('load', resolve, { once: true }));
     await waitFor(() => document.querySelector('[data-task=queued]') && document.querySelector('#downloadDirText').textContent === 'Downloads/BiliGo', 'renderer did not restore settings and tasks');
     const outcome = {};
-    for (const probe of [customSelects, navigation, loginDialog, settings, downloadFeedback, downloadSubmission, historyExports]) {
+    for (const probe of [customSelects, navigation, loginDialog, settings, downloadFeedback, downloadSubmission, danmakuStudio]) {
       outcome[probe.name] = await probe();
     }
     output.textContent = JSON.stringify(outcome);
@@ -332,7 +397,7 @@ test('renderer DOM supports controls, dialogs, and download feedback', async t =
     const port = server.address().port;
     const { stdout } = await promisify(execFile)(chrome, [
       '--headless=new', '--disable-gpu', '--no-first-run', '--disable-extensions', '--window-size=1200,800',
-      '--user-data-dir=' + profile, '--virtual-time-budget=5000', '--dump-dom',
+      '--user-data-dir=' + profile, '--virtual-time-budget=7500', '--dump-dom',
       'http://127.0.0.1:' + port + '/'
     ], { maxBuffer: 2 * 1024 * 1024, timeout: 15000 });
     const match = stdout.match(/<pre id="renderer-probe-result">([^<]+)<\/pre>/);
@@ -397,9 +462,11 @@ test('renderer DOM supports controls, dialogs, and download feedback', async t =
       completedTaskAbsent: true,
       earlyProgress: 48
     });
-    assert.deepEqual(outcome.historyExports, {
-      assBusy: true, assSaved: true, modalFocused: true, dismissed: true, started: true,
-      ignoredOther: true, advanced: true, cancelled: true, saved: true, failed: true
+    assert.deepEqual(outcome.danmakuStudio, {
+      jumped: true, staleHistoryIgnored: true, autoTime: true, timelineReady: true, layoutFits: true, actionsReachable: true,
+      debounced: true, staleIgnored: true, started: true, advanced: true, cancelled: true, saved: true, failed: true,
+      folderCleared: true, originalJobNamed: true, oldOutputIgnored: true, xmlOnly: true, assBusy: true,
+      style: { displayArea: 0.5, fontSize: 48, opacity: 0.8, scrollDuration: 9 }, assSaved: true, localVideo: true
     });
   } finally {
     await new Promise(done => server.close(done));

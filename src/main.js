@@ -92,7 +92,7 @@ function createAppRuntime(overrides = {}) {
       makeWorkspace: createTaskWorkspace
     });
     const danmaku = createDanmakuService({
-      readHistory: downloads.readHistory, send, resolveTool, makeWorkspace: createTaskWorkspace
+      send, resolveTool, makeWorkspace: createTaskWorkspace
     });
     const checkForUpdates = createUpdateChecker({
       getCurrentVersion: () => app.getVersion(),

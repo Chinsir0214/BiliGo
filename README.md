@@ -1,135 +1,51 @@
 # BiliGo
 
-BiliGo is a focused Windows desktop downloader for Bilibili, powered by Electron, yt-dlp, and ffmpeg.
+BiliGo 是一款 Windows 桌面下载器，用来从 Bilibili 下载视频、音频、封面、字幕和弹幕。你可以解析一个视频、合集或收藏夹，选择需要的内容加入队列，也可以在弹幕工坊里把已有的弹幕 XML 制作成字幕或视频。
 
-## 1.6.1
+## 下载与运行
 
-- From task history, export a download's danmaku XML as an ASS subtitle file. If the download also includes a video, you can save an MP4 with the comments burned in or an MKV with a subtitle track you can toggle during playback.
-- Fixed QR sign-in when Bilibili returns a ticket that needs to be exchanged for a session cookie. Subtitle downloads now use your saved language setting when no language list is available, and a failed batch keeps your selection ready to retry.
-- See [CHANGELOG.md](CHANGELOG.md) for the release history.
+在 [GitHub Releases 最新版本](https://github.com/Chinsir0214/BiliGo/releases/latest) 的 **Assets** 中选择 Windows x64 安装包或便携版。
 
-## 1.5.1 highlights
+- **安装版**支持选择安装位置，也可以在应用设置中检查更新。
+- **便携版**下载后直接运行，适合无需安装的场景。
 
-- Fixed disabled field label shading, single-line ellipsis with hover tooltips for long select/path labels, and compact `1000x700` layout spacing so the download action stays visible.
-- Preserved active-before-queued task order when restoring the download queue, centered toasts within the main workspace, rounded modal close focus rings, and refined sticky topbar separation.
+两个版本都随附 yt-dlp 和 FFmpeg。各版本的中英文变更记录见 [更新日志](CHANGELOG.md)。
 
-## 1.5.0 highlights
+## 项目功能
 
-- Hardened Electron security and local file opening checks, tightened CSP, added single-instance locking, and switched local settings, history, and queue persistence to atomic writes with damaged-entry recovery.
-- Added batch download enqueueing, safer workspace publishing with orphaned staging cleanup, process-tree termination with stall timeouts, `b23.tv` short-link expansion, single-part metadata fixes, and cookie verification before saving QR logins.
-- Modularized the main and renderer processes, enabled Enter-to-parse and clear-history confirmation, deferred hidden thumbnail requests, and added `typecheck`, `verify:tools`, and expanded automated test coverage.
+- **下载中心**支持 BV、AV 视频链接、b23.tv 短链、多分 P 视频、合集和收藏夹。收藏夹会列出全部条目，并标明失效项。需要账号的内容可以通过哔哩哔哩 App 扫码登录后再解析。
+- **媒体与字幕**可以同时下载视频和音频，也可单独保存其中一种。视频容器支持 MP4、MKV 和 WebM，音频可保留原格式或转为 M4A、MP3、Opus、FLAC。可选择封面、字幕语言、弹幕 XML，以及嵌入封面、元数据、章节或字幕。资源未列出字幕语言时，会使用已保存的语言设置。
+- **队列与任务记录**支持批量加入、取消和重试，重启后可以恢复待处理任务。下载目录、文件名模板、并发数、分片线程、限速和重试次数可在设置中调整。任务记录可打开已下载的文件或所在目录。
+- **弹幕工坊**可从任务记录带入 XML 和视频，也支持选择本地文件。调整显示区域、字号、不透明度和滚动时长后，可在指定时刻查看单帧预览。只选 XML 即可导出 ASS 字幕。选择视频后，还可生成烧录弹幕的 MP4 或带可开关字幕轨的 MKV。导出会保留源文件，遇到同名文件时自动编号。
 
-## 1.4.4 highlights
+## 从源码运行
 
-- The download center, history, settings, and dialogs now share a Windows UI font. Digits stay aligned as download progress and speed change.
-- Navigation and controls use locally bundled Microsoft Fluent Regular icons, including in high-contrast mode.
+准备 Windows x64 和 Node.js 22 或更高版本。在项目根目录打开 PowerShell，安装依赖、下载并校验项目指定版本的工具，然后启动应用。
 
-## 1.4.3 highlights
-
-- The download center opens sooner, especially when many tasks are saved in history.
-- Large danmaku downloads and output file copies run in the background, keeping the interface responsive.
-- The download center groups progress updates by frame and pauses rendering them while another view is open.
-
-## 1.4.2 highlights
-
-- Unified the look of the download center, task history, and settings with consistent buttons, form controls, and status indicators.
-- Improved how download options, item lists, and task actions fit in smaller windows.
-- Made keyboard focus easier to see, improved screen-reader labels, and hid broken cover and avatar images.
-
-## 1.4.1 highlights
-
-- Simplified the download screen and moved the form higher for quicker access.
-- Clarified queue status and kept completion notifications from taking focus away from the current task.
-- Improved assistive technology announcements and honored the system's reduced-motion preference.
-
-## 1.4.0 highlights
-
-- Fixed a login race when signing out and improved recovery for damaged queues and tasks saved by earlier versions.
-- Fixed multi-part danmaku downloads and clarified error messages when a part cannot be downloaded.
-- Kept audio-only attachment options and thread settings consistent, and refined empty states, settings, and dialog keyboard focus.
-- Updated the bundled FFmpeg to the pinned October 2026 month-end build.
-
-## 1.3.0 highlights
-
-- Added persistent download settings and queue recovery after restarting the app.
-- Improved task handling with configurable concurrency, collision-safe file publishing, and cleanup of failed or cancelled downloads.
-- Improved account session handling and collection/favorite parsing, including unavailable favorite items.
-- Added clearer download progress and error reporting, plus safer resource parsing and local file handling.
-
-## Download
-
-Download either Windows package from the [v1.6.1 release](https://github.com/Chinsir0214/BiliGo/releases/tag/v1.6.1).
-
-- [BiliGo-Setup-1.6.1.exe](https://github.com/Chinsir0214/BiliGo/releases/download/v1.6.1/BiliGo-Setup-1.6.1.exe) installs BiliGo and includes an in-app update check.
-- [BiliGo-1.6.1-portable.exe](https://github.com/Chinsir0214/BiliGo/releases/download/v1.6.1/BiliGo-1.6.1-portable.exe) runs without installation.
-
-Both packages include the project-provided Windows builds of yt-dlp and ffmpeg. No separate tool installation is required.
-
-## Run From Source
-
-```bash
-npm install
+```powershell
+npm ci
+.\scripts\fetch-tools.ps1
 npm start
 ```
 
-在新检出的 Windows 仓库中，先运行 `pwsh -File scripts/fetch-tools.ps1` 获取并校验 `tools/` 下的两个工具。工具版本和来源见 [tools/README.md](tools/README.md)。
+工具版本、来源和 SHA-256 校验值见 [随附工具说明](tools/README.md)。
 
-Useful checks:
+### 检查与打包
 
-```bash
-npm test
+```powershell
 npm run check
 npm run typecheck
+npm test
 npm run verify:tools
-```
-
-Build Windows packages:
-
-```bash
-pwsh -File scripts/fetch-tools.ps1
 npm run dist
 ```
 
-The build output is written to `release/` and is intentionally ignored by Git.
-Windows CI runs the syntax check, tests, an unpacked Electron build, and verifies both bundled tool hashes in that build.
+Windows 安装包和便携版生成在 `release/` 目录。Windows CI 还会核对仓库文件的路径和大小，生成测试覆盖率报告，检查生产依赖安全公告，并构建 Windows 应用以校验随包工具的哈希。
 
-## Supported Content
+## 本地数据与日志
 
-- Single Bilibili videos using BV, AV, or `b23.tv` links
-- Multi-part videos
-- Bilibili collections
-- Bilibili favorites, including authenticated favorites
+在 Electron 用户数据目录中，`bili-go-auth/` 保存登录 Cookie 和账号资料，`bili-go/` 保存下载设置、队列和任务记录。应用日志位于 `bili-go/logs/biligo.log`。
 
-Favorites load all items during parsing; unavailable items are shown but cannot be added to the download queue.
+## 使用说明
 
-Available download content includes video plus audio, video only, audio only, cover images, subtitles, and danmaku. Audio/video merging and format conversion use the bundled ffmpeg executable.
-
-Downloads are first written under `.biligo-staging` in the selected download directory. Completed files are published into place without overwriting existing files; name collisions receive a numbered suffix. Failed or cancelled tasks clean only their own temporary files. Interrupted tasks are restored from the local queue when the app starts again.
-
-Resource parsing and login sessions live in separate modules. The yt-dlp metadata parser limits combined process output to 8 MiB, and the app checks local file paths and external links before opening them. The sidebar version comes from `package.json` through Electron.
-
-## Privacy And Local Data
-
-BiliGo does not upload personal settings, cookies, login data, history, or downloaded files to this repository or release.
-
-- Login cookies are stored locally in the Electron user-data directory.
-- Settings and task history are stored locally in the Electron user-data directory.
-- Application logs are stored locally at `bili-go/logs/biligo.log` under the Electron user-data directory.
-- Cookies, settings, history, local data directories, build output, and executables are excluded by `.gitignore`.
-- The repository includes a pinned tool manifest. The Windows packages bundle the tool executables.
-
-Review the `.gitignore` and `git status` before committing local changes.
-
-## Logs
-
-When a download fails, check:
-
-```text
-<Electron user-data>/bili-go/logs/biligo.log
-```
-
-Network access, login state, regional restrictions, and Bilibili anti-bot controls can affect parsing and downloads.
-
-## License
-
-BiliGo is distributed as-is for personal use. Bilibili content remains subject to the rights and terms applicable to that content.
+BiliGo 按现状提供，供个人使用。下载和使用内容时，请遵守适用的权利和使用条款。

@@ -4,11 +4,9 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
-const { xmlToAss } = require('../danmaku/xml-to-ass');
-const { isDanmakuXmlPath, isDanmakuVideoPath } = require('../download/options');
+const { compileDanmaku } = require('../danmaku/xml-to-ass');
 const { createTaskWorkspace } = require('../download/file-workspace');
 const { killProcessTree } = require('../infra/process');
-const { isAllowedLocalPath } = require('../security');
 
 function seconds(clock) {
   const [hours, minutes, secs] = clock.split(':').map(Number);
@@ -16,47 +14,31 @@ function seconds(clock) {
 }
 
 function createDanmakuService({
-  readHistory, send, resolveTool, makeWorkspace = createTaskWorkspace,
+  send, resolveTool, makeWorkspace = createTaskWorkspace,
   spawnProcess = spawn, stopProcess = killProcessTree
 }) {
   let activeJob;
+  let activePreview;
   let quitting = false;
   const pendingExports = new Set();
 
-  function inputs(recordId, needsVideo) {
-    const record = readHistory().find(item => item.id === recordId);
-    if (!record) throw new Error('未找到任务记录');
-    const { outputDir, files = [] } = record;
-    if (!path.isAbsolute(outputDir || '') || !fs.statSync(outputDir, { throwIfNoEntry: false })?.isDirectory()) {
-      throw new Error('任务输出目录不存在');
-    }
-    function firstFile(predicate, label) {
-      const file = files.find(predicate);
-      if (!file || !isAllowedLocalPath(file, [outputDir]) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
-        throw new Error(`未找到记录中的${label}文件`);
-      }
-      return file;
-    }
-    return { outputDir, xml: firstFile(isDanmakuXmlPath, '弹幕 XML'), video: needsVideo && firstFile(isDanmakuVideoPath, '视频') };
-  }
-
-  async function writeAss(recordId) {
-    const { outputDir, xml } = inputs(recordId, false);
-    const subtitle = xmlToAss(await fs.promises.readFile(xml, 'utf8'));
+  async function writeAss(request) {
+    const { outputDir, xml } = request;
+    const { ass } = await compile({}, request);
     const workspace = makeWorkspace({ destinationRoot: outputDir, taskId: randomUUID() });
     try {
       const name = path.parse(xml).name + '.ass';
-      await fs.promises.writeFile(path.join(workspace.stageDir, name), subtitle, { flag: 'wx' });
+      await fs.promises.writeFile(path.join(workspace.stageDir, name), ass, { flag: 'wx' });
       const [outputPath] = await workspace.commit(outputDir);
-      return { outputPath };
+      return { outputPath, outputDir };
     } finally {
       workspace.cleanup();
     }
   }
 
-  async function exportAss(recordId) {
+  async function exportAss(request) {
     if (quitting) throw new Error('应用正在退出');
-    const work = writeAss(recordId);
+    const work = writeAss(request);
     pendingExports.add(work);
     try {
       return await work;
@@ -66,13 +48,13 @@ function createDanmakuService({
   }
 
   function assertRunning(job) {
-    if (job.cancelled) throw new Error('已取消弹幕视频导出');
+    if (job.cancelled) throw new Error(job.cancelled);
   }
 
-  function run(job, executable, args, cwd, onLine, probe = false) {
+  function run(job, args, cwd, onLine, probe = false) {
     assertRunning(job);
     return new Promise((resolve, reject) => {
-      const child = spawnProcess(executable, ['-nostdin', '-hide_banner', ...args], {
+      const child = spawnProcess(resolveTool('ffmpeg'), ['-nostdin', '-hide_banner', ...args], {
         cwd, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'ignore', 'pipe']
       });
       job.child = child;
@@ -80,39 +62,62 @@ function createDanmakuService({
       const lines = createInterface({ input: child.stderr, crlfDelay: Infinity });
       lines.on('line', line => {
         if (line.trim()) lastLine = line.trim();
-        if (!job.cancelled) onLine(line);
+        if (!job.cancelled) onLine?.(line);
       });
-      child.once('error', reject);
+      child.once('error', error => {
+        job.child = null;
+        lines.close();
+        reject(error);
+      });
       child.once('close', code => {
         job.child = null;
-        if (job.cancelled) return reject(new Error('已取消弹幕视频导出'));
+        if (job.cancelled) return reject(new Error(job.cancelled));
         // With only an input, FFmpeg prints metadata and exits with code 1.
-        if (code === 0 || (probe && code === 1)) return resolve();
-        reject(new Error(`FFmpeg 导出失败：${lastLine || `退出码 ${code}`}`));
+        if (code === 0 || (probe && code === 1)) return resolve(lastLine);
+        reject(new Error(`FFmpeg 处理失败：${lastLine || `退出码 ${code}`}`));
       });
     });
   }
 
-  async function render(job, recordId, format) {
-    const { outputDir, xml, video } = inputs(recordId, true);
-    const executable = resolveTool('ffmpeg');
+  async function probeVideo(job, video) {
     let dimensions;
     let duration;
-    await run(job, executable, ['-i', video], undefined, line => {
+    let frameRate;
+    const lastLine = await run(job, ['-i', video], undefined, line => {
       const clock = line.match(/^\s*Duration:\s*(\d+:\d+:\d+(?:\.\d+)?)/);
       if (clock) duration = seconds(clock[1]) || undefined;
       const size = line.match(/^\s*Stream #\d+:\d+(?:\[[^\]]*\]|\([^)]*\))*:\s*Video:.*?[, ]([1-9]\d*)x([1-9]\d*)(?=[ ,\[]|$)/);
-      if (!dimensions && size && !line.includes('(attached pic)')) dimensions = { width: +size[1], height: +size[2] };
+      if (!dimensions && size && !line.includes('(attached pic)')) {
+        dimensions = { width: +size[1], height: +size[2] };
+        frameRate = Number(line.match(/,\s*([\d.]+) fps\b/)?.[1]);
+      }
     }, true);
+    if (!dimensions) throw new Error(`未能读取视频画面信息：${lastLine}`);
+    return { ...dimensions, duration, frameRate };
+  }
+
+  async function compile(job, { xml, video, style }) {
+    const metadata = video ? await probeVideo(job, video) : {};
+    const source = await fs.promises.readFile(xml, 'utf8');
     assertRunning(job);
-    const subtitle = xmlToAss(await fs.promises.readFile(xml, 'utf8'), { ...dimensions, duration });
-    const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'biligo-dm-'));
-    const assFile = path.join(tempDir, 'danmaku.ass');
-    let workspace;
+    return { ...compileDanmaku(source, { ...style, ...metadata }), metadata };
+  }
+
+  async function withSubtitle(ass, processFile) {
+    const cwd = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'biligo-dm-'));
     try {
-      assertRunning(job);
-      await fs.promises.writeFile(assFile, subtitle, { flag: 'wx' });
-      workspace = makeWorkspace({ destinationRoot: outputDir, taskId: randomUUID() });
+      await fs.promises.writeFile(path.join(cwd, 'danmaku.ass'), ass);
+      return await processFile(cwd);
+    } finally {
+      await fs.promises.rm(cwd, { recursive: true, force: true });
+    }
+  }
+
+  async function render(job, request) {
+    const { outputDir, video, format } = request;
+    const { ass, metadata: { duration } } = await compile(job, request);
+    const workspace = makeWorkspace({ destinationRoot: outputDir, taskId: randomUUID() });
+    try {
       const output = path.join(workspace.stageDir, `${path.parse(video).name} [弹幕].${format}`);
       const args = ['-i', video];
       if (format === 'mkv') {
@@ -123,39 +128,74 @@ function createDanmakuService({
         else args.push('-c:a', 'aac', '-b:a', '192k');
       }
       let lastProgress = 0;
-      send('danmaku:progress', { recordId, percent: duration > 0 ? 0 : null });
-      await run(job, executable, [...args, output], tempDir, line => {
+      send('danmaku:progress', { percent: duration > 0 ? 0 : null });
+      await withSubtitle(ass, cwd => run(job, [...args, output], cwd, line => {
         const clock = line.match(/\btime=(\d+:\d+:\d+(?:\.\d+)?)/);
         const now = Date.now();
         if (!clock || now - lastProgress < 200) return;
         lastProgress = now;
         const percent = duration > 0 ? Math.min(99, Math.floor(seconds(clock[1]) * 100 / duration)) : null;
-        send('danmaku:progress', { recordId, percent });
-      });
+        send('danmaku:progress', { percent });
+      }));
       assertRunning(job);
       job.committing = true;
       const [outputPath] = await workspace.commit(outputDir);
-      if (duration > 0) send('danmaku:progress', { recordId, percent: 100 });
-      return { outputPath };
+      if (duration > 0) send('danmaku:progress', { percent: 100 });
+      return { outputPath, outputDir };
     } finally {
-      try { workspace?.cleanup(); }
-      finally {
-        await fs.promises.rm(assFile, { force: true });
-        await fs.promises.rmdir(tempDir);
-      }
+      workspace.cleanup();
     }
   }
 
-  async function renderVideo({ recordId, format }) {
+  async function renderVideo(request) {
     if (quitting) throw new Error('应用正在退出');
     if (activeJob) throw new Error('已有弹幕视频正在导出');
     const job = { child: null, cancelled: false, committing: false, work: null };
     activeJob = job;
     try {
-      job.work = render(job, recordId, format);
+      job.work = render(job, request);
       return await job.work;
     } finally {
       activeJob = null;
+    }
+  }
+
+  async function renderFrame(job, request) {
+    const { ass, duration, previewTime, metadata } = await compile(job, request);
+    // FFmpeg rounds stderr duration to centiseconds. Seek just before the last frame's PTS.
+    const lastTime = request.video && metadata.duration
+      ? Math.max(0, duration - 1 / (metadata.frameRate || 25) - 0.01) : duration;
+    const time = Math.min(request.time ?? previewTime, lastTime);
+    const timestamp = time.toFixed(6);
+    const input = request.video ? ['-ss', timestamp, '-i', request.video]
+      : ['-f', 'lavfi', '-i', 'color=c=0x111827:s=1920x1080:d=1'];
+    return withSubtitle(ass, async cwd => {
+      await run(job, [...input, '-map', '0:V:0', '-vf', `setpts=PTS+${timestamp}/TB,ass=danmaku.ass`,
+        '-frames:v', '1', '-fps_mode', 'passthrough', '-q:v', '2', '-update', '1',
+        '-abort_on', 'empty_output', 'frame.jpg'], cwd);
+      return { bytes: await fs.promises.readFile(path.join(cwd, 'frame.jpg')), duration, time };
+    });
+  }
+
+  async function stopJob(job, message) {
+    if (!job) return;
+    job.cancelled = message;
+    await Promise.all([stopProcess(job.child), Promise.allSettled([job.work])]);
+  }
+
+  async function preview(request) {
+    if (quitting) throw new Error('应用正在退出');
+    const previous = activePreview;
+    const job = { child: null, cancelled: false, work: null };
+    activePreview = job;
+    try {
+      job.work = stopJob(previous, '已取消弹幕预览').then(() => {
+        assertRunning(job);
+        return renderFrame(job, request);
+      });
+      return await job.work;
+    } finally {
+      if (activePreview === job) activePreview = null;
     }
   }
 
@@ -163,20 +203,19 @@ function createDanmakuService({
     const job = activeJob;
     if (!job) return false;
     if (job.committing) {
-      await job.work.catch(() => {});
+      await Promise.allSettled([job.work]);
       return false;
     }
-    job.cancelled = true;
-    await Promise.allSettled([stopProcess(job.child), job.work]);
+    await stopJob(job, '已取消弹幕视频导出');
     return true;
   }
 
   async function shutdown() {
     quitting = true;
-    await Promise.allSettled([cancel(), ...pendingExports]);
+    await Promise.allSettled([cancel(), stopJob(activePreview, '已取消弹幕预览'), ...pendingExports]);
   }
 
-  return { exportAss, renderVideo, cancel, shutdown };
+  return { exportAss, renderVideo, preview, cancel, shutdown };
 }
 
 module.exports = { createDanmakuService };

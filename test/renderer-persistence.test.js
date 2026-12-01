@@ -180,10 +180,10 @@ test('history actions reflect changes to the recorded files even when the file c
   const actions = item => historyCard(document, item, options).all().filter(node => node.tag === 'button').map(node => node.dataset);
   assert.equal(sameHistoryRecord(audio, record([...audio.files])), true);
   assert.equal(sameHistoryRecord(audio, video), false);
-  assert.equal(actions(audio).some(data => data.exportAss === 'record'), true);
-  assert.equal(actions(audio).some(data => 'renderVideo' in data), false);
-  assert.equal(actions(video).some(data => data.renderVideo === 'record'), true);
-  assert.equal(actions(record(undefined)).some(data => 'exportAss' in data), false);
+  assert.equal(actions(audio).some(data => data.danmakuRecord === 'record'), true);
+  assert.equal(actions(video).some(data => data.danmakuRecord === 'record'), true);
+  assert.equal(actions(record(['视频.mp4'])).some(data => 'danmakuRecord' in data), false);
+  assert.equal(actions(record(undefined)).some(data => 'danmakuRecord' in data), false);
 });
 
 test('retry clicks restore the action on success and rejection', async () => {

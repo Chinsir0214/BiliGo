@@ -39,6 +39,7 @@ body {
 
 [data-icon="download"]   { --icon-image: url("./assets/fluent/download.svg"); }
 [data-icon="history"]    { --icon-image: url("./assets/fluent/history.svg"); }
+[data-icon="danmaku"]    { --icon-image: url("./assets/fluent/danmaku.svg"); }
 [data-icon="settings"]   { --icon-image: url("./assets/fluent/settings.svg"); }
 [data-icon="search"]     { --icon-image: url("./assets/fluent/search.svg"); }
 [data-icon="select-all"] { --icon-image: url("./assets/fluent/select-all.svg"); }

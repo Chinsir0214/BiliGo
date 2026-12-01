@@ -7,12 +7,14 @@ const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const { createDanmakuService } = require('../src/services/danmaku-service');
 const { createTaskWorkspace } = require('../src/download/file-workspace');
+const { xmlToAss } = require('../src/danmaku/xml-to-ass');
 
 const sourceXml = '<i><d p="1,1,25,16777215,0,0,abc,1">测试弹幕</d></i>';
+const style = { displayArea: 0.25, fontSize: 54, opacity: 0.6, scrollDuration: 6 };
 const metadata = [
   '    title           : Stream #0:9: Video: h264, 64x64',
   '  Duration: 00:00:10.00, start: 0.000',
-  '  Stream #0:0[0x1](und): Video: h264, yuv420p, 1280x720 [SAR 1:1]',
+  '  Stream #0:0[0x1](und): Video: h264, yuv420p, 1280x720 [SAR 1:1], 25 fps',
   '    title           : Duration: 00:00:01.00', ''
 ].join('\n');
 
@@ -23,7 +25,7 @@ function setup(t, { ext = 'mp4', probe = metadata, render } = {}) {
   const video = path.join(outputDir, `片 段 [1]'.${ext}`);
   fs.writeFileSync(xml, sourceXml);
   fs.writeFileSync(video, 'original video');
-  const record = { id: 'record', files: [xml, video], outputDir };
+  const request = { xml, video, outputDir, style };
   const calls = [];
   const progress = [];
   function spawnProcess(command, args, options) {
@@ -33,13 +35,13 @@ function setup(t, { ext = 'mp4', probe = metadata, render } = {}) {
     const call = { args, ...options, child };
     calls.push(call);
     setImmediate(() => {
-      if (calls[0] === call) {
+      if (args.at(-1) === video) {
         child.stderr.end(probe);
         child.emit('close', 1);
         return;
       }
       call.ass = fs.readFileSync(path.join(options.cwd, 'danmaku.ass'), 'utf8');
-      fs.writeFileSync(args.at(-1), 'encoded copy');
+      fs.writeFileSync(path.resolve(options.cwd, args.at(-1)), 'encoded copy');
       if (render) return render(call);
       child.stderr.end('frame=4 time=00:00:04.00\rframe=5 time=00:00:05.00\r');
       child.emit('close', 0);
@@ -49,39 +51,48 @@ function setup(t, { ext = 'mp4', probe = metadata, render } = {}) {
   const makeWorkspace = t.mock.fn(createTaskWorkspace);
   const stopProcess = t.mock.fn(child => { child.stderr.end(); child.emit('close', null); });
   const service = createDanmakuService({
-    readHistory: () => [record], resolveTool: name => { assert.equal(name, 'ffmpeg'); return 'our-ffmpeg'; },
+    resolveTool: name => { assert.equal(name, 'ffmpeg'); return 'our-ffmpeg'; },
     send: (channel, payload) => { assert.equal(channel, 'danmaku:progress'); progress.push(payload); },
     makeWorkspace, spawnProcess, stopProcess
   });
-  return { ...service, outputDir, xml, video, record, calls, makeWorkspace, stopProcess, progress };
+  return { ...service, outputDir, xml, video, request, calls, makeWorkspace, stopProcess, progress };
 }
 
 test('exports an XML-only record as ASS and preserves pre-existing output', async t => {
   const h = setup(t);
-  h.record.files = [h.xml];
   const old = path.join(h.outputDir, '弹幕.ass');
   fs.writeFileSync(old, 'keep');
-  const { outputPath } = await h.exportAss('record');
+  const { outputPath, outputDir } = await h.exportAss({ ...h.request, video: undefined });
+  assert.equal(fs.existsSync(path.join(outputDir, '.biligo-staging')), false);
+  assert.equal(outputDir, h.outputDir);
   assert.equal(outputPath, path.join(h.outputDir, '弹幕 (2).ass'));
-  assert.match(fs.readFileSync(outputPath, 'utf8'), /测试弹幕/);
+  assert.equal(fs.readFileSync(outputPath, 'utf8'), xmlToAss(sourceXml, style));
   assert.equal(fs.readFileSync(old, 'utf8'), 'keep');
   assert.equal(fs.readFileSync(h.xml, 'utf8'), sourceXml);
   assert.equal(h.calls.length, 0);
   assert.equal(h.makeWorkspace.mock.callCount(), 1);
 });
 
+test('exports ASS with the selected style, dimensions and duration of a paired video', async t => {
+  const h = setup(t, { probe: metadata.replace('00:00:10.00', '00:00:03.00') });
+  const { outputPath } = await h.exportAss(h.request);
+  assert.deepEqual(h.calls[0].args, ['-nostdin', '-hide_banner', '-i', h.video]);
+  assert.equal(fs.readFileSync(outputPath, 'utf8'), xmlToAss(sourceXml, { ...style, width: 1280, height: 720, duration: 3 }));
+});
+
 for (const [format, ext] of [['mp4', 'mp4'], ['mp4', 'mov'], ['mp4', 'webm'], ['mkv', 'mkv']]) {
   test(`renders ${ext} into a separate ${format} with the requested streams and codecs`, async t => {
     const h = setup(t, { ext });
-    const { outputPath } = await h.renderVideo({ recordId: 'record', format });
+    const { outputPath, outputDir } = await h.renderVideo({ ...h.request, format });
+    assert.equal(fs.existsSync(path.join(outputDir, '.biligo-staging')), false);
+    assert.equal(outputDir, h.outputDir);
     assert.equal(outputPath, path.join(h.outputDir, `${path.parse(h.video).name} [弹幕].${format}`));
     assert.equal(fs.readFileSync(h.video, 'utf8'), 'original video');
     assert.equal(fs.readFileSync(h.xml, 'utf8'), sourceXml);
     assert.equal(fs.readFileSync(outputPath, 'utf8'), 'encoded copy');
     const [inspection, encoding] = h.calls;
     assert.deepEqual(inspection.args.slice(-2), ['-i', h.video]);
-    assert.match(encoding.ass, /PlayResX:\s*1280/);
-    assert.match(encoding.ass, /PlayResY:\s*720/);
+    assert.equal(encoding.ass, xmlToAss(sourceXml, { ...style, width: 1280, height: 720, duration: 10 }));
     assert.match(path.basename(encoding.cwd), /^biligo-dm-/);
     assert.equal(fs.existsSync(encoding.cwd), false);
     assert.equal(fs.existsSync(path.dirname(encoding.args.at(-1))), false);
@@ -93,34 +104,31 @@ for (const [format, ext] of [['mp4', 'mp4'], ['mp4', 'mov'], ['mp4', 'webm'], ['
       const codec = ext === 'webm' ? ['-c:a', 'aac', '-b:a', '192k'] : ['-c:a', 'copy'];
       assert.deepEqual(args, ['-i', h.video, '-map', '0:V:0', '-map', '0:a?', '-vf', 'ass=danmaku.ass', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', ...codec]);
     }
-    assert.deepEqual(h.progress, [0, 40, 100].map(percent => ({ recordId: 'record', percent })));
+    assert.deepEqual(h.progress, [0, 40, 100].map(percent => ({ percent })));
   });
 }
 
-test('falls back to standard ASS dimensions and indeterminate progress if metadata is unavailable', async t => {
-  const h = setup(t, { probe: 'Duration: 00:00:00.00\n' });
-  await h.renderVideo({ recordId: 'record', format: 'mp4' });
-  assert.match(h.calls[1].ass, /PlayResX:\s*1920/);
-  assert.match(h.calls[1].ass, /PlayResY:\s*1080/);
-  assert.match(h.calls[1].ass, /Dialogue: 0,0:00:01\.00,0:00:09\.00,/);
+test('reports indeterminate progress when the stream duration is unavailable', async t => {
+  const h = setup(t, { probe: metadata.replace('00:00:10.00', 'N/A') });
+  await h.renderVideo({ ...h.request, format: 'mp4' });
+  assert.match(h.calls[1].ass, /Dialogue: 0,0:00:01\.00,0:00:07\.00,/);
   assert.ok(h.progress.length);
   assert.ok(h.progress.every(event => event.percent === null));
 });
 
-test('clips late events to the probed duration even when no video dimensions were parsed', async t => {
-  const h = setup(t, { probe: 'Duration: 00:00:03.00\n' });
-  await h.renderVideo({ recordId: 'record', format: 'mkv' });
-  assert.match(h.calls[1].ass, /PlayResX:\s*1920/);
-  assert.match(h.calls[1].ass, /Dialogue: 0,0:00:01\.00,0:00:03\.00,/);
+test('reports an unreadable video instead of publishing a subtitle with the wrong resolution', async t => {
+  const h = setup(t, { probe: 'Invalid data found when processing input\n' });
+  await assert.rejects(h.exportAss(h.request), /Invalid data/);
+  assert.equal(h.makeWorkspace.mock.callCount(), 0);
 });
 
 test('rejects overlapping renders and waits for staged files and the temporary ASS to be removed on cancel', async t => {
   const started = Promise.withResolvers();
   const h = setup(t, { render: call => started.resolve(call) });
-  const work = h.renderVideo({ recordId: 'record', format: 'mp4' });
+  const work = h.renderVideo({ ...h.request, format: 'mp4' });
   const rejected = assert.rejects(work, /取消/);
   const call = await started.promise;
-  await assert.rejects(h.renderVideo({ recordId: 'record', format: 'mkv' }), /正在导出/);
+  await assert.rejects(h.renderVideo({ ...h.request, format: 'mkv' }), /正在导出/);
   assert.equal(await h.cancel(), true);
   await rejected;
   assert.equal(h.stopProcess.mock.calls[0].arguments[0], call.child);
@@ -132,19 +140,72 @@ test('rejects overlapping renders and waits for staged files and the temporary A
 
 test('rolls back an FFmpeg failure without publishing partial output', async t => {
   const h = setup(t, { render({ child }) { child.stderr.end('codec unavailable\n'); child.emit('close', 1); } });
-  await assert.rejects(h.renderVideo({ recordId: 'record', format: 'mp4' }), /codec unavailable/);
+  await assert.rejects(h.renderVideo({ ...h.request, format: 'mp4' }), /codec unavailable/);
   assert.equal(fs.existsSync(h.calls[1].cwd), false);
   assert.equal(fs.existsSync(path.dirname(h.calls[1].args.at(-1))), false);
   assert.equal(fs.readFileSync(h.video, 'utf8'), 'original video');
 });
 
-test('missing history, XML and video are reported before spawning or creating a workspace', async t => {
+for (const video of [true, false]) {
+  test(`previews one time-aligned frame ${video ? 'from a video' : 'on the XML-only background'}`, async t => {
+    const h = setup(t);
+    const request = { ...h.request, video: video ? h.video : undefined };
+    const { time, duration, bytes } = await h.preview({ ...request, time: 2.5 });
+    assert.equal(time, 2.5);
+    assert.equal(duration, video ? 10 : 7);
+    assert.equal(bytes.toString(), 'encoded copy');
+    const frame = h.calls.at(-1);
+    const input = video ? ['-ss', '2.500000', '-i', h.video] : ['-f', 'lavfi', '-i', 'color=c=0x111827:s=1920x1080:d=1'];
+    assert.deepEqual(frame.args.slice(2, 2 + input.length), input);
+    assert.equal(frame.args[frame.args.indexOf('-vf') + 1], 'setpts=PTS+2.500000/TB,ass=danmaku.ass');
+    assert.equal(frame.args[frame.args.indexOf('-frames:v') + 1], '1');
+    assert.equal(frame.ass, xmlToAss(sourceXml, video ? { ...style, width: 1280, height: 720, duration: 10 } : style));
+    assert.equal(fs.existsSync(frame.cwd), false);
+    assert.deepEqual(h.progress, []);
+    const automatic = await h.preview(request);
+    assert.ok(automatic.time > 1 && automatic.time < 7);
+  });
+}
+
+test('uses decimal seconds for seeking and subtitle timing at sub-microsecond preview times', async t => {
   const h = setup(t);
-  await assert.rejects(h.exportAss('unknown'), /未找到任务记录/);
-  fs.unlinkSync(h.video);
-  await assert.rejects(h.renderVideo({ recordId: 'record', format: 'mp4' }), /视频文件/);
-  fs.unlinkSync(h.xml);
-  await assert.rejects(h.exportAss('record'), /XML文件/);
-  assert.equal(h.calls.length, 0);
-  assert.equal(h.makeWorkspace.mock.callCount(), 0);
+  await h.preview({ ...h.request, time: 1e-7 });
+  const frame = h.calls.at(-1);
+  assert.deepEqual(frame.args.slice(2, 6), ['-ss', '0.000000', '-i', h.video]);
+  assert.equal(frame.args[frame.args.indexOf('-vf') + 1], 'setpts=PTS+0.000000/TB,ass=danmaku.ass');
+});
+
+test('the end of the timeline still seeks the last frame of a 35-frame 24000/1001 fps video', async t => {
+  const h = setup(t, { probe: metadata.replace('00:00:10.00', '00:00:01.46').replace('25 fps', '23.98 fps') });
+  const { time } = await h.preview({ ...h.request, time: 1.46 });
+  const frameSeconds = 1001 / 24000;
+  assert.ok(time > 33 * frameSeconds && time <= 34 * frameSeconds);
+  assert.deepEqual(h.calls[1].args.slice(2, 6), ['-ss', time.toFixed(6), '-i', h.video]);
+});
+
+test('superseding a preview stops only its process and both previews clean up their files', async t => {
+  const renderStarted = Promise.withResolvers();
+  const previewStarted = Promise.withResolvers();
+  const h = setup(t, { render(call) {
+    if (call.args.at(-1) !== 'frame.jpg') return renderStarted.resolve(call);
+    if (call.args.includes('setpts=PTS+2.000000/TB,ass=danmaku.ass')) return previewStarted.resolve(call);
+    call.child.stderr.end();
+    call.child.emit('close', 0);
+  } });
+  const render = h.renderVideo({ ...h.request, format: 'mp4' });
+  const renderCall = await renderStarted.promise;
+  const first = h.preview({ ...h.request, time: 2 });
+  const rejected = assert.rejects(first, /取消弹幕预览/);
+  const firstCall = await previewStarted.promise;
+  const replacement = await h.preview({ ...h.request, time: 3 });
+  assert.equal(replacement.time, 3);
+  await rejected;
+  assert.equal(h.stopProcess.mock.callCount(), 1);
+  assert.equal(h.stopProcess.mock.calls[0].arguments[0], firstCall.child);
+  assert.equal(fs.existsSync(firstCall.cwd), false);
+  assert.equal(fs.existsSync(h.calls.at(-1).cwd), false);
+  assert.equal(fs.existsSync(renderCall.cwd), true);
+  renderCall.child.stderr.end();
+  renderCall.child.emit('close', 0);
+  await render;
 });

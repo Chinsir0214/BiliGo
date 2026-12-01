@@ -15,7 +15,7 @@ function escapeAssText(text) {
   return text.replaceAll('\\', '\\\u2060').replace(/[{}]/g, '\\$&').replace(/\r\n|\r|\n/g, '\\N');
 }
 
-function readEvent(tag, height) {
+function readEvent(tag) {
   for (const [, key, quoted, singleQuoted] of tag.matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
     if (key !== 'p') continue;
     const [time, mode, size, color] = decodeEntities(quoted ?? singleQuoted).split(',');
@@ -23,14 +23,14 @@ function readEvent(tag, height) {
     const type = Number(mode);
     if (!time.trim() || !Number.isSafeInteger(start) || start < 0 || ![1, 2, 3, 4, 5].includes(type)) return;
     const pixels = Math.round(Number(size));
-    const fontSize = Math.min(height, Number.isSafeInteger(pixels) && pixels > 0 ? pixels : 25);
+    const fontSize = Number.isSafeInteger(pixels) && pixels > 0 ? pixels : 25;
     const value = Number(color);
     const rgb = color?.trim() && Number.isInteger(value) && value >= 0 && value <= 0xFFFFFF ? value : 0xFFFFFF;
     return { start, type, fontSize, rgb, text: '' };
   }
 }
 
-function readComments(xml, height) {
+function readComments(xml) {
   const comments = [];
   // Scan markup so a <d> written inside a comment or CDATA is never read as an event.
   const markup = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<(?:[^<>"']|"[^"<]*"|'[^'<]*')*>/g;
@@ -43,7 +43,7 @@ function readComments(xml, height) {
     if (match[1] !== undefined) {
       if (event) event.text += match[1];
     } else if (/^<d\s/.test(tag) && !tag.endsWith('/>')) {
-      event = readEvent(tag, height);
+      event = readEvent(tag);
     } else if (/^<\/d\s*>$/.test(tag) && event) {
       if (event.text.trim()) comments.push(event);
       event = undefined;
@@ -57,35 +57,81 @@ function timestamp(centiseconds) {
   return `${Math.floor(centiseconds / 360000)}:${pair(Math.floor(centiseconds / 6000) % 60)}:${pair(Math.floor(centiseconds / 100) % 60)}.${pair(centiseconds % 100)}`;
 }
 
-function xmlToAss(xml, { width = 1920, height = 1080, duration = Infinity } = {}) {
+function textWidth(lines, size) {
+  let longest = 0;
+  for (const line of lines) {
+    let ems = 0;
+    for (const char of line) ems += char <= '\x7f' ? 0.5 : 1;
+    longest = Math.max(longest, ems);
+  }
+  return Math.ceil(longest * size);
+}
+
+function previewPoint(starts, ends) {
+  ends.sort((a, b) => a - b);
+  let finished = 0;
+  let peak = 0;
+  let time = 0;
+  for (const [index, start] of starts.entries()) {
+    while (ends[finished] <= start) finished++;
+    const active = index + 1 - finished;
+    if (active > peak) {
+      peak = active;
+      // All active comments remain on screen until the earliest end.
+      time = (start + ends[finished]) / 200;
+    }
+  }
+  return time;
+}
+
+function compileDanmaku(xml, {
+  width = 1920, height = 1080, duration = Infinity,
+  displayArea = 0.5, fontSize = 40, opacity = 0.8, scrollDuration = 9
+} = {}) {
+  const baseSize = Math.max(1, Math.round(fontSize * height / 1080));
+  const alpha = Math.round((1 - opacity) * 255).toString(16).toUpperCase().padStart(2, '0');
   const lines = [
     '[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${width}`, `PlayResY: ${height}`,
     'ScaledBorderAndShadow: yes', 'WrapStyle: 2', '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    'Style: Default,Microsoft YaHei,25,&H00FFFFFF,&H000000FF,&H00172024,&H64000000,-1,0,0,0,100,100,0,0,1,2,0,7,0,0,0,1',
+    `Style: Default,Microsoft YaHei,${baseSize},&H${alpha}FFFFFF,&H${alpha}0000FF,&H${alpha}172024,&H64000000,-1,0,0,0,100,100,0,0,1,2,0,7,0,0,0,1`,
     '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text'
   ];
-  const comments = readComments(xml, height);
-  const rowHeight = Math.min(height, comments.reduce((size, comment) => Math.max(size, comment.fontSize + 6), 31));
-  const rowCount = Math.max(1, Math.floor(height / rowHeight));
-  const tracks = { scroll: [], top: [], bottom: [] };
+  const rowHeight = Math.round(baseSize * 1.25);
+  const margin = Math.min(3, Math.floor(rowHeight / 2));
+  const rowCount = Math.max(0, Math.floor((height * displayArea - margin) / rowHeight));
+  const tracks = { scroll: Array(rowCount).fill(null), top: Array(rowCount).fill(null), bottom: Array(rowCount).fill(null) };
+  const gap = Math.max(16, Math.round(baseSize * 0.8));
+  const starts = [];
+  const ends = [];
   const videoEnd = Math.round(duration * 100);
-  for (const { start, type, fontSize, rgb, text } of comments) {
+  for (const { start, type, fontSize: sourceSize, rgb, text } of readComments(xml)) {
     if (start >= videoEnd) break;
+    const size = Math.max(1, Math.round(fontSize * height / 1080 * sourceSize / 25));
+    const textLines = text.split(/\r\n|\r|\n/);
+    const span = Math.ceil(Math.round(size * 1.25) * textLines.length / rowHeight);
     const scrolling = type <= 3;
     const rows = scrolling ? tracks.scroll : type === 4 ? tracks.bottom : tracks.top;
-    let row = rows.findIndex(end => end <= start);
-    if (row === -1) row = rows.length;
-    if (row >= rowCount) continue;
-    const lifetime = scrolling ? 800 : 400;
+    const lifetime = scrolling ? Math.round(scrollDuration * 100) : 400;
+    const extent = scrolling ? textWidth(textLines, size) : 0;
+    const speed = (width + extent) / lifetime; // pixels per centisecond
+    function fits(previous) {
+      if (!previous || previous.end <= start) return true;
+      if (!scrolling) return false;
+      return start >= previous.start + (previous.extent + gap) / previous.speed
+        && start >= previous.end - (width - gap) / speed;
+    }
+    let row = 0;
+    while (row + span <= rowCount && !rows.slice(row, row + span).every(fits)) row++;
+    if (row + span > rowCount) continue;
     const end = Math.min(start + lifetime, videoEnd);
-    rows[row] = end;
-    const inset = row * rowHeight + Math.min(3, Math.floor(rowHeight / 2));
+    rows.fill({ start, end: start + lifetime, extent, speed }, row, row + span);
+    starts.push(start);
+    ends.push(end);
+    const inset = row * rowHeight + margin;
     let placement;
     if (scrolling) {
-      // Estimate the width in ems, including wide CJK glyphs, to clear the left edge.
-      const extent = text.length * fontSize;
       const timing = end < start + lifetime ? `,0,${lifetime * 10}` : '';
       placement = `\\an7\\move(${width},${inset},${-extent},${inset}${timing})`;
     } else {
@@ -94,9 +140,14 @@ function xmlToAss(xml, { width = 1920, height = 1080, duration = Infinity } = {}
     }
     const color = (rgb & 255) << 16 | (rgb & 0xFF00) | rgb >>> 16;
     const bgr = color.toString(16).toUpperCase().padStart(6, '0');
-    lines.push(`Dialogue: 0,${timestamp(start)},${timestamp(end)},Default,,0,0,0,,{${placement}\\c&H${bgr}&\\fs${fontSize}}${escapeAssText(text)}`);
+    lines.push(`Dialogue: 0,${timestamp(start)},${timestamp(end)},Default,,0,0,0,,{${placement}\\c&H${bgr}&\\fs${size}}${escapeAssText(text)}`);
   }
-  return lines.join('\n') + '\n';
+  const previewTime = previewPoint(starts, ends);
+  return { ass: lines.join('\n') + '\n', duration: Number.isFinite(duration) ? duration : (ends.at(-1) || 0) / 100, previewTime };
 }
 
-module.exports = { xmlToAss };
+function xmlToAss(xml, options) {
+  return compileDanmaku(xml, options).ass;
+}
+
+module.exports = { compileDanmaku, xmlToAss };

@@ -132,7 +132,10 @@ function createTaskWorkspace({ destinationRoot, taskId, onWarning }) {
   function cleanup() {
     if (released) return;
     try {
-      if (assertOwned()) removeOwnedTree(stageRoot, stageDir);
+      if (assertOwned()) {
+        removeOwnedTree(stageRoot, stageDir);
+        try { fs.rmdirSync(stageRoot); } catch { /* Other tasks may still use this directory. */ }
+      }
     } finally {
       released = true;
       activeStages.delete(key);

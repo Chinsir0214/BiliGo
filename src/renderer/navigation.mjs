@@ -1,7 +1,8 @@
 const pages = {
   download: ['DOWNLOAD CENTER / 01', '下载中心'],
   history: ['DOWNLOAD LOG / 02', '任务记录'],
-  settings: ['PREFERENCES / 03', '应用设置']
+  danmaku: ['DANMAKU STUDIO / 03', '弹幕工坊'],
+  settings: ['PREFERENCES / 04', '应用设置']
 };
 
 export function createNavigation(ctx) {
@@ -10,7 +11,7 @@ export function createNavigation(ctx) {
   const links = $$('.nav-item');
   const panels = $$('.view');
 
-  function switchView(view) {
+  function switchView(view, recordId = undefined) {
     if (!Object.hasOwn(pages, view)) return;
     const previous = state.activeView;
     if (previous === 'history') state.historyScrollTop = container.scrollTop;
@@ -32,6 +33,7 @@ export function createNavigation(ctx) {
       ctx.history.loadHistory();
     }
     if (view === 'settings') ctx.selects.setup(panel);
+    if (view === 'danmaku') ctx.danmaku.open(recordId);
     if (view === 'download') ctx.tasks.scheduleProgress();
     container.scrollTop = view === 'history' ? state.historyScrollTop : 0;
   }

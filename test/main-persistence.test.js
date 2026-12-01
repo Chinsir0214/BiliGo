@@ -11,7 +11,7 @@ const { createQueueStore } = require('../src/download/queue-store');
 const { createTaskWorkspace } = require('../src/download/file-workspace');
 
 function mainFixture(t, { settings = '{}', history = '[]', overrides = {} } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'biligo-main-'));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'biligo-main-')));
   const dataDir = path.join(root, 'userData', 'bili-go');
   const downloadDir = path.join(root, 'downloads', 'BiliGo');
   fs.mkdirSync(dataDir, { recursive: true });
@@ -74,9 +74,10 @@ function mainFixture(t, { settings = '{}', history = '[]', overrides = {} } = {}
   };
 
   const shell = {};
+  const dialog = {};
   const runtime = createAppRuntime({
     electron: {
-      app, BrowserWindow: Window, shell,
+      app, BrowserWindow: Window, shell, dialog,
       ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
       session: { defaultSession: {
         setPermissionRequestHandler() {}, setPermissionCheckHandler() {},
@@ -104,7 +105,7 @@ function mainFixture(t, { settings = '{}', history = '[]', overrides = {} } = {}
     fs.rmSync(root, { recursive: true, force: true });
   });
   return {
-    saved, downloadDir, shell, put, read, remove, readErrors, reads, writes, queueWrites, sent,
+    saved, downloadDir, shell, dialog, put, read, remove, readErrors, reads, writes, queueWrites, sent,
     start: runtime.start,
     load: () => contents.emit('did-finish-load'),
     invoke: (channel, ...args) => handlers.get(channel)({ sender: contents }, ...args),
@@ -294,7 +295,7 @@ test('quit waits for both ASS exports to publish and clean their workspaces', as
   });
   fixture.put('history.json', JSON.stringify(records));
   await fixture.start();
-  const exports = records.map(record => fixture.invoke('danmaku:export-ass', record.id));
+  const exports = records.map(record => fixture.invoke('danmaku:export-ass', { xml: record.files[0] }));
   try {
     const stages = await Promise.all([...gates.values()].map(gate => gate.started.promise));
     const stagesAtExit = fixture.exited.then(() => stages.filter(stage => fs.existsSync(stage)));
@@ -305,7 +306,7 @@ test('quit waits for both ASS exports to publish and clean their workspaces', as
     assert.equal(fs.existsSync(stages[0]), false);
     assert.equal(fs.existsSync(stages[1]), true);
     assert.equal(fixture.completedQuits, 0);
-    await assert.rejects(async () => fixture.invoke('danmaku:export-ass', 'first'), /正在退出/);
+    await assert.rejects(async () => fixture.invoke('danmaku:export-ass', { xml: records[0].files[0] }), /正在退出/);
     gates.get('second').release.resolve();
     const second = await exports[1];
     assert.ok(fs.existsSync(second.outputPath));
@@ -476,20 +477,64 @@ test('history:remove requires an array and persists only the selected removals',
   assert.deepEqual(JSON.parse(fixture.read('history.json')).items, [items[0]]);
 });
 
-test('danmaku IPC forwards only the history ID and supported format', async t => {
-  const renderVideo = t.mock.fn(async () => ({ outputPath: 'movie [弹幕].mkv' }));
+test('danmaku IPC validates sources, styles and time and determines its own output directory', async t => {
+  const preview = t.mock.fn();
+  const renderVideo = t.mock.fn();
   const fixture = mainFixture(t, { overrides: {
-    createDanmakuService: () => ({ renderVideo, cancel() {}, shutdown() {} })
+    createDanmakuService: () => ({ preview, renderVideo, shutdown() {} })
   } });
   await fixture.start();
-  assert.throws(() => fixture.invoke('danmaku:export-ass', { xml: '/other.xml' }), /记录 ID无效/);
-  assert.throws(() => fixture.invoke('danmaku:render-video', null), /记录 ID无效/);
-  assert.throws(() => fixture.invoke('danmaku:render-video', { recordId: 'task', format: 'avi' }), /格式无效/);
-  const result = await fixture.invoke('danmaku:render-video', {
-    recordId: 'task', format: 'mkv', videoPath: '/other.mp4', outputDir: '/elsewhere'
-  });
-  assert.equal(result.outputPath, 'movie [弹幕].mkv');
-  assert.deepEqual(renderVideo.mock.calls[0].arguments, [{ recordId: 'task', format: 'mkv' }]);
+  const xml = path.join(fixture.downloadDir, 'source.xml');
+  const videos = path.join(fixture.downloadDir, 'videos');
+  fs.mkdirSync(videos);
+  const video = path.join(videos, 'video.mkv');
+  fs.writeFileSync(xml, '');
+  fs.writeFileSync(video, '');
+  assert.throws(() => fixture.invoke('danmaku:export-ass', null), /路径无效/);
+  assert.throws(() => fixture.invoke('danmaku:export-ass', { xml: video }), /XML文件无效/);
+  assert.throws(() => fixture.invoke('danmaku:render-video', { xml, format: 'mkv' }), /视频路径无效/);
+  assert.throws(() => fixture.invoke('danmaku:render-video', { xml, video, format: 'avi' }), /格式无效/);
+  for (const style of [{ opacity: NaN }, { scrollDuration: 15 }, { displayArea: -1 }, { fontSize: '40' }]) {
+    assert.throws(() => fixture.invoke('danmaku:preview', { xml, style }), /样式参数无效/);
+  }
+  assert.throws(() => fixture.invoke('danmaku:preview', { xml, time: Infinity }), /预览时间无效/);
+  const style = { opacity: 0.5, fontSize: 32, scrollDuration: 7, displayArea: 0.75 };
+  fixture.invoke('danmaku:render-video', { xml, video, format: 'mkv', style: { ...style, width: 1 }, outputDir: '/elsewhere' });
+  assert.deepEqual(renderVideo.mock.calls[0].arguments, [{ xml, video, format: 'mkv', style, outputDir: videos }]);
+  fixture.invoke('danmaku:preview', { xml, video, time: 3.5, outputDir: videos });
+  assert.deepEqual(preview.mock.calls[0].arguments, [{ xml, video, style: {}, time: 3.5, outputDir: fixture.downloadDir }]);
+});
+
+test('the system picker grants only the selected file and allows opening its output directory', async t => {
+  const exportAss = t.mock.fn();
+  const fixture = mainFixture(t, { overrides: {
+    createDanmakuService: () => ({ exportAss, shutdown() {} })
+  } });
+  await fixture.start();
+  const folder = path.dirname(fixture.downloadDir);
+  const selected = path.join(folder, 'local.xml');
+  const other = path.join(folder, 'other.xml');
+  fs.writeFileSync(selected, '');
+  fs.writeFileSync(other, '');
+  fixture.dialog.showOpenDialog = t.mock.fn(async () => ({ canceled: false, filePaths: [selected] }));
+  assert.throws(() => fixture.invoke('danmaku:export-ass', { xml: selected }), /不允许使用/);
+  assert.equal(await fixture.invoke('danmaku:choose-file', 'xml'), selected);
+  const [, options] = fixture.dialog.showOpenDialog.mock.calls[0].arguments;
+  assert.deepEqual(options.filters[0].extensions, ['xml']);
+  fixture.invoke('danmaku:export-ass', { xml: selected });
+  assert.equal(exportAss.mock.calls[0].arguments[0].outputDir, folder);
+  assert.throws(() => fixture.invoke('danmaku:export-ass', { xml: other }), /不允许使用/);
+  const missing = path.join(folder, 'missing.xml');
+  assert.throws(() => fixture.invoke('danmaku:export-ass', { xml: missing }), { message: '不允许使用该文件' });
+  fixture.shell.openPath = async () => '';
+  assert.equal(await fixture.invoke('shell:open', folder), true);
+  await assert.rejects(fixture.invoke('shell:open', path.dirname(folder)), /不允许打开/);
+  await assert.rejects(fixture.invoke('shell:open', missing), { message: '不允许打开该路径' });
+  fixture.dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+  assert.equal(await fixture.invoke('danmaku:choose-file', 'video'), null);
+  fixture.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [] });
+  assert.equal(await fixture.invoke('danmaku:choose-file', 'xml'), null);
+  await assert.rejects(fixture.invoke('danmaku:choose-file', 'directory'), /类型无效/);
 });
 
 test('settings:set returns normalized settings and starts queued work when concurrency increases', async t => {

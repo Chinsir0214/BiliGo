@@ -117,7 +117,7 @@ button:disabled {
   font-size: 11px;
 }
 
-input:not([type="checkbox"]),
+input:not([type="checkbox"], [type="range"]),
 .custom-select-button {
   padding: 0 13px;
   border: 1px solid var(--control-border);
@@ -138,20 +138,20 @@ input:not([type="checkbox"]),
   font-weight: 400;
 }
 
-:is(.format-grid, .settings-grid) input:not([type="checkbox"]),
+:is(.format-grid, .settings-grid) input:not([type="checkbox"], [type="range"]),
 .custom-select-button {
   display: block;
   width: 100%;
   height: 42px;
 }
 
-:is(.format-grid, .settings-grid) :where(input:not([type="checkbox"])),
+:is(.format-grid, .settings-grid) :where(input:not([type="checkbox"], [type="range"])),
 .custom-select,
 .content-checks {
   margin-top: 7px;
 }
 
-input:not([type="checkbox"]):focus {
+input:not([type="checkbox"], [type="range"]):focus {
   border-color: var(--accent);
 }
 
@@ -262,7 +262,7 @@ input[type="checkbox"] {
 }
 
 .content-check.is-disabled,
-input:not([type="checkbox"]):disabled,
+input:not([type="checkbox"], [type="range"]):disabled,
 .custom-select-button:disabled {
   color: var(--muted);
   background-color: var(--soft);

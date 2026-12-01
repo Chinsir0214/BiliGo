@@ -24,6 +24,7 @@ test('bili exposes the expected methods and forwards each invocation and its res
   const { api, ipcRenderer } = loadBridge(t);
   const url = 'https://www.bilibili.com/video/BV1xx411c7mD';
   const items = [{ url, page: 1 }, { url, page: 2 }];
+  const source = { xml: '/downloads/comments.xml', video: '/downloads/video.mp4', style: { opacity: 0.6 } };
   const cases = [
     ['startLogin', 'login:start'],
     ['cancelLogin', 'login:cancel'],
@@ -44,8 +45,10 @@ test('bili exposes the expected methods and forwards each invocation and its res
     ['history', 'history:list'],
     ['clearHistory', 'history:clear'],
     ['removeHistory', 'history:remove', ['id-1', 'id-2']],
-    ['exportDanmakuAss', 'danmaku:export-ass', 'id-1'],
-    ['renderDanmakuVideo', 'danmaku:render-video', { recordId: 'id-1', format: 'mkv' }],
+    ['chooseDanmakuFile', 'danmaku:choose-file', 'xml'],
+    ['previewDanmaku', 'danmaku:preview', { ...source, time: 11 }],
+    ['exportDanmakuAss', 'danmaku:export-ass', source],
+    ['renderDanmakuVideo', 'danmaku:render-video', { ...source, format: 'mkv' }],
     ['cancelDanmaku', 'danmaku:cancel'],
     ['getSettings', 'settings:get'],
     ['resetSettings', 'settings:reset'],
