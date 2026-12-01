@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0
+
+- Task history can export downloaded danmaku XML as an ASS subtitle file. For records that also contain a video, it can burn the comments into a new MP4 or add a switchable ASS track to a new MKV. Both options preserve the original files.
+- Fixed QR sign-in when Bilibili returns a ticket that requires a redirect to retrieve the session cookie.
+- Subtitle downloads and embedded subtitles now use the language setting when a video, collection, or favorite has no language list. An empty setting uses all available languages.
+- When a batch cannot be queued, the selection stays open with the same items checked so you can retry it.
+
 ## 1.5.1
 
 - Removed the disabled background fill from outer form field labels (such as disabled audio format in Settings) so only the disabled control itself is shaded.
