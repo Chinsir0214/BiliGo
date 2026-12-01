@@ -564,16 +564,6 @@
   color: var(--muted);
 }
 
-.selection-item.queued {
-  color: var(--muted);
-  background: var(--canvas);
-  cursor: default;
-}
-
-.selection-item.queued em {
-  color: var(--muted);
-}
-
 .selection-download {
   margin-top: 14px;
 }

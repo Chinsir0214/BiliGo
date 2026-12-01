@@ -20,8 +20,8 @@ test('persists active and waiting tasks and resumes each ID once', async () => {
     processTask: () => running,
     maxConcurrency: () => 1
   });
-  queue.enqueue(task('a'));
-  queue.enqueue(task('b'));
+  queue.enqueueMany([task('a')]);
+  queue.enqueueMany([task('b')]);
   assert.deepEqual(snapshot.map(item => [item.id, item.queueStatus]), [['a', 'running'], ['b', 'queued']]);
 
   const resumed = [];
@@ -55,8 +55,8 @@ test('catches task setup and async failures even when reporting rejects', async 
     onTaskError: async (value, error) => { failures.push([value.id, error.message]); throw new Error('report failed'); },
     maxConcurrency: () => 1
   });
-  queue.enqueue(task('setup'));
-  queue.enqueue(task('async'));
+  queue.enqueueMany([task('setup')]);
+  queue.enqueueMany([task('async')]);
   await tick();
   await tick();
   assert.deepEqual(failures, [['setup', 'setup failed'], ['async', 'download failed']]);
@@ -126,8 +126,8 @@ test('completion persistence retries with backoff before starting the next worke
     },
     onPersistenceError: error => { reports.push(error.message); }
   });
-  queue.enqueue(task('first'));
-  queue.enqueue(task('second'));
+  queue.enqueueMany([task('first')]);
+  queue.enqueueMany([task('second')]);
   const initialWrites = writes.length;
   failures = 2;
   finish();
@@ -148,24 +148,28 @@ test('completion persistence retries with backoff before starting the next worke
   assert.deepEqual(reports, ['temporarily unavailable']);
 });
 
-test('a failed running snapshot leaves work queued until retry persists the transition', async t => {
+test('a failed running snapshot leaves restored work queued until retry persists the transition', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const started = [];
   let snapshot = [];
   let blocked = true;
   const queue = createDownloadQueue({
-    read: () => [], serialize: value => value, maxConcurrency: () => 1,
+    read: () => [task('waiting')], serialize: value => value, maxConcurrency: () => 1,
     write: items => {
       if (blocked && items.some(item => item.queueStatus === 'running')) throw new Error('disk busy');
       snapshot = items;
     },
     processTask: async value => { started.push(value.id); }
   });
-  queue.enqueue(task('waiting'));
-  assert.equal(snapshot[0].queueStatus, 'queued');
+  queue.load();
+  queue.pump();
+  assert.deepEqual(queue.downloadQueue, [task('waiting')]);
+  assert.equal(queue.activeTasks.size, 0);
   assert.deepEqual(started, []);
   blocked = false;
-  t.mock.timers.tick(250);
+  t.mock.timers.tick(249);
+  assert.deepEqual(started, []);
+  t.mock.timers.tick(1);
   assert.equal(snapshot[0].queueStatus, 'running');
   assert.deepEqual(started, ['waiting']);
   await tick();
@@ -179,9 +183,9 @@ test('shutdown requeues only unfinished work without runtime cancellation flags'
     read: () => [], write: items => { snapshot = items; }, serialize: value => ({ ...value }),
     processTask: () => new Promise(() => {}), maxConcurrency: () => 2
   });
-  queue.enqueue(task('done'));
-  queue.enqueue(task('running'));
-  queue.enqueue(task('waiting'));
+  queue.enqueueMany([task('done')]);
+  queue.enqueueMany([task('running')]);
+  queue.enqueueMany([task('waiting')]);
   queue.activeTasks.get('done').finalized = true;
   queue.save();
   assert.deepEqual(snapshot.map(item => [item.id, item.queueStatus]), [['running', 'running'], ['waiting', 'queued']]);
@@ -200,8 +204,8 @@ test('a failed cancellation save restores the waiting task', () => {
     read: () => [], write: () => { if (fail) throw new Error('disk full'); }, serialize: value => value,
     processTask: () => new Promise(() => {}), maxConcurrency: () => 1
   });
-  queue.enqueue(task('running'));
-  queue.enqueue(task('waiting'));
+  queue.enqueueMany([task('running')]);
+  queue.enqueueMany([task('waiting')]);
   fail = true;
   assert.throws(() => queue.cancelQueued('waiting'), /disk full/);
   assert.equal(queue.downloadQueue[0].id, 'waiting');
@@ -237,4 +241,18 @@ test('enqueueMany persists running and waiting tasks together in a single write'
     { ...tasks[2], queueStatus: 'queued' }
   ]);
   await tick();
+});
+
+test('enqueueMany rolls back the whole batch when its first snapshot cannot be saved', t => {
+  const waiting = task('existing');
+  const processTask = t.mock.fn();
+  const queue = createDownloadQueue({
+    read: () => [waiting], serialize: value => value, maxConcurrency: () => 2,
+    write: () => { throw new Error('disk full'); }, processTask
+  });
+  queue.load();
+  assert.throws(() => queue.enqueueMany([task('first'), task('second')]), /disk full/);
+  assert.equal(queue.activeTasks.size, 0);
+  assert.deepEqual(queue.downloadQueue, [waiting]);
+  assert.equal(processTask.mock.callCount(), 0);
 });

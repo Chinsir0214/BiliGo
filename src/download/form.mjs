@@ -8,6 +8,7 @@ export function readDownloadForm({ sourceUrl, selectedItems, resource, modes, co
     sourceUrl: sourceUrl.trim(),
     selectedItems: [...selectedItems],
     subtitleValues: [...subtitleValues],
+    hasSubtitleOptions: resource.items.some(item => item.subtitleLanguages?.length),
     folderName: resource.type !== 'video' ? resource.title : '',
     modes: [...modes],
     embedSubs: controls.embedSubs.checked === true,
@@ -29,13 +30,13 @@ export function readDownloadForm({ sourceUrl, selectedItems, resource, modes, co
 export function validateDownloadForm(form) {
   if (!form.selectedItems.length) return '请至少选择一个条目';
   if (!form.modes.length) return '请至少选择一种下载内容';
-  if ((form.modes.includes('subtitle') || form.embedSubs) && !form.subtitleValues.length) return '请至少选择字幕语言';
+  if ((form.modes.includes('subtitle') || form.embedSubs) && form.hasSubtitleOptions && !form.subtitleValues.length) return '请至少选择字幕语言';
   if (form.embedSubs && !getMediaCapabilities(form.modes).hasVideo) return '嵌入字幕仅支持视频模式';
   return '';
 }
 
 export function buildDownloadRequest(form, item) {
-  const { sourceUrl, selectedItems, subtitleValues, modes, folderName, fragmentThreads, ...options } = form;
+  const { sourceUrl, selectedItems, subtitleValues, hasSubtitleOptions, modes, folderName, fragmentThreads, ...options } = form;
   const url = item.url || sourceUrl;
   return {
     url,

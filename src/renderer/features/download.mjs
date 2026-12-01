@@ -32,7 +32,6 @@ export function createDownload(ctx) {
   let sourceUrl;
   let parsing = false;
   let submitting = false;
-  const submitted = new Set();
 
   function selectedContentModes() {
     return modeInputs.filter(input => input.checked).map(input => input.value);
@@ -144,13 +143,11 @@ export function createDownload(ctx) {
   function syncSubmit() {
     if (submitting) return;
     submitButton.disabled = parsing || !resource || !list.querySelector('input:checked:not(:disabled)');
-    submitButton.querySelector('[data-label]').textContent = submitted.size ? '继续下载已选内容' : '下载已选内容';
   }
 
   function renderSelection(parsed, url) {
     resource = parsed;
     sourceUrl = url;
-    submitted.clear();
     notice.textContent = '';
     notice.classList.add('hidden');
     const subtitles = new Map();
@@ -198,79 +195,51 @@ export function createDownload(ctx) {
     }
   }
 
-  async function enqueue(entries) {
-    const [form, { enqueueBatchItems, enqueueSelectedItems }] = await Promise.all([
-      import('../../download/form.mjs'), import('../../download/submit.mjs')
-    ]);
-    const values = form.readDownloadForm({
-      sourceUrl, selectedItems: entries.map(entry => entry.item), resource,
-      modes: selectedContentModes(), controls, subtitleValues: selects.subtitlePicker.values()
-    });
-    values.videoQuality = options.normalizeVideoQuality(values.videoQuality);
-    const invalid = form.validateDownloadForm(values);
-    if (invalid) {
-      toast(invalid);
-      return;
-    }
-    const makeRequest = entry => form.buildDownloadRequest(values, entry.item);
-    // Keep early progress and completion events until their task IDs arrive.
-    return ctx.tasks.withTaskUpdates(updates => {
-      function onQueued(entry, task) {
-        submitted.add(entry.index);
-        entry.input.checked = false;
-        const row = entry.input.closest('.selection-item');
-        row.classList.add('queued');
-        const status = document.createElement('em');
-        status.textContent = '已入队';
-        row.querySelector('.selection-item-title').append(' ', status);
-        ctx.tasks.acceptTask({
-          ...task, title: task.title || entry.item.title, url: task.url || entry.item.url || sourceUrl,
-          mode: task.mode || values.modes.join(',')
-        }, updates);
-      }
-      if (typeof api.startDownloads === 'function') {
-        return enqueueBatchItems(entries, makeRequest, requests => api.startDownloads(requests), onQueued);
-      }
-      return enqueueSelectedItems(entries, makeRequest, request => api.startDownload(request), onQueued);
-    });
-  }
-
   async function submit() {
     if (submitting) return;
     if (parsing) return toast('请等待解析完成');
     if (!resource) return toast('请先解析链接');
     const inputs = [...list.querySelectorAll('input:not(:disabled)')];
-    const entries = inputs.filter(input => input.checked).map(input => {
-      const index = Number(input.dataset.index);
-      return { input, index, item: resource.items[index] };
-    }).filter(entry => entry.item && !isUnavailable(entry.item) && !submitted.has(entry.index));
+    const selectedItems = inputs.filter(input => input.checked).map(input => resource.items[Number(input.dataset.index)]);
 
     submitting = true;
     submitButton.disabled = parseButton.disabled = selectAllButton.disabled = true;
     submitButton.setAttribute('aria-busy', 'true');
-    submitButton.querySelector('[data-label]').textContent = '正在加入队列…';
+    const label = submitButton.querySelector('[data-label]');
+    label.textContent = '正在加入队列…';
+    notice.classList.add('hidden');
     for (const input of inputs) input.disabled = true;
     try {
-      const outcome = await enqueue(entries);
-      if (!outcome) return;
-      if (outcome.remaining) {
-        const message = `已入队 ${outcome.queued} 项；剩余 ${outcome.remaining} 项未提交。${errorMessage(outcome.error)}。可继续下载已选内容`;
-        notice.textContent = message;
-        notice.classList.remove('hidden');
-        toast(message);
-        return;
-      }
-      toast(`已将 ${outcome.queued} 个视频分别加入下载队列`);
+      const [form, { enqueueBatchItems }] = await Promise.all([
+        import('../../download/form.mjs'), import('../../download/submit.mjs')
+      ]);
+      const values = form.readDownloadForm({
+        sourceUrl, selectedItems, resource, modes: selectedContentModes(), controls, subtitleValues: selects.subtitlePicker.values()
+      });
+      values.videoQuality = options.normalizeVideoQuality(values.videoQuality);
+      const invalid = form.validateDownloadForm(values);
+      if (invalid) return toast(invalid);
+      const requests = selectedItems.map(item => form.buildDownloadRequest(values, item));
+      // Progress and completion events can arrive before the batch reply.
+      await ctx.tasks.withTaskUpdates(async updates => {
+        const tasks = await enqueueBatchItems(requests, api.startDownloads);
+        for (const task of tasks) ctx.tasks.acceptTask(task, updates);
+      });
+      toast(`已将 ${requests.length} 个视频分别加入下载队列`);
       setSelectionVisible(false);
       resource = null;
       $('#urlInput').value = '';
     } catch (error) {
-      toast('加入队列失败：' + errorMessage(error));
+      const message = '加入队列失败：' + errorMessage(error);
+      notice.textContent = message;
+      notice.classList.remove('hidden');
+      toast(message);
     } finally {
-      for (const input of inputs) input.disabled = submitted.has(Number(input.dataset.index));
+      for (const input of inputs) input.disabled = false;
       submitting = false;
       parseButton.disabled = selectAllButton.disabled = false;
       submitButton.removeAttribute('aria-busy');
+      label.textContent = '下载已选内容';
       syncSubmit();
     }
   }

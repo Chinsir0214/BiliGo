@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { createAppRuntime } = require('../src/main');
+const { createAuthSession } = require('../src/auth/session');
 const { createLocalDataReader } = require('../src/local-data');
 const { createQueueStore } = require('../src/download/queue-store');
 const { createTaskWorkspace } = require('../src/download/file-workspace');
@@ -137,6 +138,84 @@ test('first window loads before queue recovery and optional feature imports', as
   assert.ok(imports.includes('electron-updater'));
   assert.equal(autoUpdater.autoDownload, false);
   assert.equal(autoUpdater.autoInstallOnAppQuit, false);
+});
+
+function ticketLoginFixture(t, requestHeaders, verifyProfile) {
+  let poll;
+  let credentials;
+  let pollSignal;
+  const ticket = 'https://passport.biligame.com/crossDomain?ticket=fixture';
+  const fixture = mainFixture(t, { overrides: {
+    requestHeaders,
+    requestJson: async (url, headers) => {
+      if (url.endsWith('/generate')) return { code: 0, data: { qrcode_key: 'fixture', url: ticket } };
+      assert.equal(new URL(url).pathname, '/x/web-interface/nav');
+      return verifyProfile(headers.Cookie);
+    },
+    requestJsonWithHeaders: async (_url, _headers, { signal }) => {
+      pollSignal = signal;
+      return { data: { code: 0, data: { code: 0, url: ticket } }, headers: {} };
+    },
+    createAuthSession(options) {
+      credentials = [options.cookieFile, options.profileFile];
+      return createAuthSession({ ...options, setIntervalFn: callback => { poll = callback; } });
+    }
+  } });
+  return {
+    ...fixture, ticket, poll: () => poll(),
+    get pollSignal() { return pollSignal; },
+    get credentials() { return credentials; }
+  };
+}
+
+test('runtime exchanges a QR ticket through a redirect and verifies the profile before sending success', async t => {
+  const finishUrl = 'https://passport.bilibili.com/finish';
+  const requests = [];
+  const verifyProfile = t.mock.fn(cookie => {
+    assert.equal(cookie, 'SESSDATA=from-ticket');
+    assert.deepEqual(fixture.sent, []);
+    assert.ok(fixture.credentials.every(file => !fs.existsSync(file)));
+    return { code: 0, data: { uname: '测试用户' } };
+  });
+  const fixture = ticketLoginFixture(t, async (url, _headers, { signal, allowRedirect }) => {
+    requests.push(url.href);
+    assert.equal(signal, fixture.pollSignal);
+    assert.equal(allowRedirect, true);
+    if (url.href === fixture.ticket) return { statusCode: 302, headers: { location: finishUrl } };
+    assert.equal(url.href, finishUrl);
+    return { statusCode: 200, headers: { 'set-cookie': ['SESSDATA=from-ticket; Domain=.bilibili.com; Path=/; Secure'] } };
+  }, verifyProfile);
+  await fixture.start();
+  await fixture.invoke('login:start');
+  await fixture.poll();
+  await fixture.poll();
+  assert.deepEqual(fixture.sent.map(([channel]) => channel), ['login:success']);
+  assert.deepEqual(requests, [fixture.ticket, finishUrl]);
+  assert.equal(verifyProfile.mock.callCount(), 1);
+  assert.equal(fixture.sent[0][1].profile.name, '测试用户');
+  assert.ok(fixture.credentials.every(file => fs.existsSync(file)));
+});
+
+test('runtime cancels the in-flight QR ticket request without saving credentials or reporting success', async t => {
+  const requested = Promise.withResolvers();
+  let requestSignal;
+  const verifyProfile = t.mock.fn();
+  const fixture = ticketLoginFixture(t, (_url, _headers, { signal }) => {
+    requestSignal = signal;
+    requested.resolve();
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  }, verifyProfile);
+  await fixture.start();
+  await fixture.invoke('login:start');
+  const polling = fixture.poll();
+  assert.equal(await Promise.race([requested.promise.then(() => true), polling.then(() => false)]), true);
+  assert.equal(requestSignal, fixture.pollSignal);
+  assert.equal(fixture.invoke('login:cancel'), true);
+  assert.equal(requestSignal.aborted, true);
+  await polling;
+  assert.equal(verifyProfile.mock.callCount(), 0);
+  assert.deepEqual(fixture.sent, []);
+  assert.ok(fixture.credentials.every(file => !fs.existsSync(file)));
 });
 
 test('quit before the first window loads leaves saved downloads for the next launch', async t => {

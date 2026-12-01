@@ -2,7 +2,6 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const httpClient = require('./infra/http-client');
-const { resolveLoginCookies } = require('./auth/login-cookies');
 const { safeName } = require('./download/destination');
 const { assertBilibiliUrl, assertExternalUrl } = require('./security');
 
@@ -69,7 +68,7 @@ function createAppRuntime(overrides = {}) {
     const authSession = createAuthSession({
       cookieFile: path.join(authDir, 'cookies.txt'),
       profileFile: path.join(authDir, 'profile.json'),
-      requestJson, requestJsonWithHeaders, resolveLoginCookies, send, log,
+      requestJson, requestJsonWithHeaders, requestHeaders, send, log,
       QRCode: { create: (...args) => require('qrcode').create(...args) }
     });
     const { cookieHeader, pushCookieArgs } = authSession;

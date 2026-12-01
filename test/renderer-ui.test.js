@@ -8,39 +8,6 @@ const { mkdtemp, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { extname, join, resolve, sep } = require('node:path');
 
-test('partial queue failure leaves only unsent items for retry', async () => {
-  const { enqueueSelectedItems } = await import('../src/download/submit.mjs');
-  const entries = ['A', 'B', 'C'].map((title, index) => ({ index, item: { title } }));
-  const submitted = new Set();
-  const calls = [];
-  const rendered = [];
-  const enqueue = async request => {
-    calls.push(request.title);
-    if (request.title === 'B' && calls.filter(title => title === 'B').length === 1) {
-      throw new Error('queue unavailable');
-    }
-    return { id: 'task-' + request.title, title: request.title };
-  };
-  const onQueued = (entry, result) => {
-    submitted.add(entry.index);
-    rendered.push(result.title);
-  };
-  const makeRequest = entry => ({ title: entry.item.title });
-
-  const first = await enqueueSelectedItems(entries, makeRequest, enqueue, onQueued);
-  assert.equal(first.queued, 1);
-  assert.equal(first.remaining, 2);
-  assert.match(first.error.message, /queue unavailable/);
-  assert.deepEqual(calls, ['A', 'B']);
-  assert.deepEqual([...submitted], [0]);
-
-  const retry = await enqueueSelectedItems(entries.filter(entry => !submitted.has(entry.index)), makeRequest, enqueue, onQueued);
-  assert.equal(retry.queued, 2);
-  assert.equal(retry.remaining, 0);
-  assert.equal(retry.error, null);
-  assert.deepEqual(calls, ['A', 'B', 'B', 'C']);
-  assert.deepEqual(rendered, ['A', 'B', 'C']);
-});
 async function runBrowserProbes() {
   const output = document.createElement('pre');
   output.id = 'renderer-probe-result';
@@ -175,19 +142,48 @@ async function runBrowserProbes() {
     return { progressInitiallyUnknown, progressNamed, queuedProgressZero, hiddenProgressDeferred, progressReachedZero, progressUpdated, completionAnnounced, toastKeptLatest, toastExpired };
   }
   async function downloadSubmission() {
-    const parseButton = document.querySelector('#parseBtn');
+    const $ = selector => document.querySelector(selector);
+    const parseButton = $('#parseBtn');
     const parseIcon = parseButton.querySelector('[aria-hidden=true]');
-    document.querySelector('#urlInput').value = 'https://www.bilibili.com/video/BVtest';
+    $('#urlInput').value = 'https://www.bilibili.com/video/BVtest';
     parseButton.click();
     const iconWhileLoading = Boolean(parseIcon && parseIcon.isConnected && !parseIcon.textContent.trim() && parseButton.disabled && parseButton.textContent.trim() === '正在加载全部内容…');
     await settle();
     const parseIconRestored = parseIcon?.parentElement === parseButton && parseButton.textContent.trim() === '解析内容';
-    const submitButton = document.querySelector('#downloadBtn');
+    const boxes = [...document.querySelectorAll('#selectionList input')];
+    boxes[2].click();
+    const submitButton = $('#downloadBtn');
+    const batches = [];
+    let finishBatch;
+    window.bili.startDownloads = async requests => {
+      batches.push(requests.map(request => request.title));
+      if (batches.length === 1) throw new Error('队列写入失败');
+      await new Promise(resolve => { finishBatch = resolve; });
+      return { tasks: requests.map((request, index) => ({
+        id: 'submitted-' + index, title: request.title, url: request.url, mode: request.contentModes.join(',')
+      })) };
+    };
     submitButton.click();
     const submissionBusy = submitButton.disabled && submitButton.getAttribute('aria-busy') === 'true';
-    await waitFor(() => !submitButton.hasAttribute('aria-busy'), 'download submission did not finish');
-    const downloadSubmitted = window.downloadRequests.length === 1 && window.downloadRequests[0].title === '测试条目' && !!document.querySelector('[data-task=submitted]') && document.querySelector('#toast').textContent === '已将 1 个视频分别加入下载队列';
-    return { iconWhileLoading, parseIconRestored, submissionBusy, downloadSubmitted };
+    await waitFor(() => !submitButton.hasAttribute('aria-busy'), 'failed batch did not settle');
+    const selectionPreserved = !$('#selectionPanel').classList.contains('hidden') && !submitButton.disabled
+      && boxes[0].checked && boxes[1].checked && !boxes[2].checked && boxes.slice(0, 3).every(box => !box.disabled)
+      && !boxes[3].checked && boxes[3].disabled && !$('[data-task^=submitted]');
+    const errorReported = !$('#selectionNotice').classList.contains('hidden') && $('#selectionNotice').textContent === '加入队列失败：队列写入失败';
+    submitButton.click();
+    submitButton.click();
+    await waitFor(() => finishBatch, 'second batch did not start');
+    window.emitBili('download:done', { id: 'submitted-0', code: 0 });
+    window.emitBili('download:progress', { id: 'submitted-1', percent: 48 });
+    finishBatch();
+    await waitFor(() => !submitButton.hasAttribute('aria-busy'), 'second batch did not settle');
+    const progress = $('[data-task=submitted-1] progress');
+    const downloadSubmitted = $('#selectionPanel').classList.contains('hidden') && $('#urlInput').value === ''
+      && $('#toast').textContent === '已将 2 个视频分别加入下载队列';
+    return {
+      iconWhileLoading, parseIconRestored, submissionBusy, selectionPreserved, errorReported, downloadSubmitted,
+      batches, completedTaskAbsent: !$('[data-task=submitted-0]'), earlyProgress: progress?.value
+    };
   }
   async function historyExports() {
     const $ = selector => document.querySelector(selector);
@@ -281,7 +277,6 @@ test('renderer DOM supports controls, dialogs, and download feedback', async t =
       maxConcurrentTasks:8,containerFormat:'mp4',videoQuality:'bv',audioQuality:'ba/b',audioFormat:'original',
       retries:'7',filenameTemplate:'%(title)s.%(ext)s',subtitleLangs:'all',rateLimit:''};
     window.savedChanges = [];
-    window.downloadRequests = [];
     const callbacks = new Map();
     window.emitBili = (channel, payload) => callbacks.get(channel)(payload);
     window.bili = {
@@ -295,8 +290,9 @@ test('renderer DOM supports controls, dialogs, and download feedback', async t =
         window.finishReset = () => resolve({...savedSettings, fragmentThreads:3, maxConcurrentTasks:1, retries:'3', downloadDir:'Default/BiliGo'});
       }),
       history: async () => { window.historyReads = (window.historyReads || 0) + 1; return []; },
-      parseResource: async () => ({ title: '测试资源', type: 'video', items: [{title:'测试条目'}] }),
-      startDownload: async request => { window.downloadRequests.push(request); return {id:'submitted',title:request.title}; },
+      parseResource: async () => ({ title: '测试资源', type: 'video', items: [
+        {title:'第一项'}, {title:'第二项'}, {title:'第三项'}, {title:'失效项',unavailable:true}
+      ] }),
       listQueue: async () => [
         { id:'running', title:'《下载 & "合辑"》', mode:'video', status:'downloading' },
         { id:'queued', title:'排队任务', mode:'video', status:'queued' }
@@ -394,7 +390,12 @@ test('renderer DOM supports controls, dialogs, and download feedback', async t =
       iconWhileLoading: true,
       parseIconRestored: true,
       submissionBusy: true,
-      downloadSubmitted: true
+      selectionPreserved: true,
+      errorReported: true,
+      downloadSubmitted: true,
+      batches: [['第一项', '第二项'], ['第一项', '第二项']],
+      completedTaskAbsent: true,
+      earlyProgress: 48
     });
     assert.deepEqual(outcome.historyExports, {
       assBusy: true, assSaved: true, modalFocused: true, dismissed: true, started: true,

@@ -51,8 +51,8 @@ function headerFor(cookies, url = 'https://api.bilibili.com/x/web-interface/nav'
 }
 
 function createAuthSession({
-  cookieFile, profileFile, requestJson, requestJsonWithHeaders,
-  resolveLoginCookies = (url, options) => exchangeTicket(url, undefined, options),
+  cookieFile, profileFile, requestJson, requestJsonWithHeaders, requestHeaders,
+  resolveLoginCookies = (url, options) => exchangeTicket(url, requestHeaders, options),
   send, log, QRCode, pollIntervalMs = 2000, ttlMs = 180000, maxFailures = 3,
   setIntervalFn = setInterval, clearIntervalFn = clearInterval,
   setTimeoutFn = setTimeout, clearTimeoutFn = clearTimeout

@@ -103,15 +103,6 @@ function createDownloadQueue({ read, write, serialize, processTask, maxConcurren
     retryDelay = INITIAL_RETRY_MS;
   }
 
-  function enqueue(task) {
-    if (stopping) throw new Error('应用正在退出');
-    if (!task?.id || activeTasks.has(task.id) || downloadQueue.some(queued => queued.id === task.id)) throw new Error('下载任务 ID 无效或重复');
-    downloadQueue.push(task);
-    try { save(); } catch (error) { downloadQueue.pop(); throw error; }
-    pump();
-    return downloadQueue.length + activeTasks.size;
-  }
-
   function enqueueMany(tasks) {
     if (stopping) throw new Error('应用正在退出');
     if (!Array.isArray(tasks)) throw new TypeError('下载任务列表必须为数组');
@@ -171,7 +162,7 @@ function createDownloadQueue({ read, write, serialize, processTask, maxConcurren
     return Promise.all(stopped);
   }
 
-  return { downloadQueue, activeTasks, load, save, pump, notifyConcurrencyChange: pump, enqueue, enqueueMany, cancelQueued, requeueActive };
+  return { downloadQueue, activeTasks, load, save, pump, notifyConcurrencyChange: pump, enqueueMany, cancelQueued, requeueActive };
 }
 
 module.exports = { createDownloadQueue };

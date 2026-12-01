@@ -139,35 +139,63 @@ test('download form builds a request without UI-only state', async () => {
   });
 });
 
-test('batch submission sends one request list and reports each matching task', async () => {
-  const { enqueueBatchItems } = await import('../src/download/submit.mjs');
-  const entries = ['A', 'B'];
-  const tasks = [{ id: 'first' }, { id: 'second' }];
-  const submissions = [];
-  const queued = [];
-  const submit = items => enqueueBatchItems(items, title => ({ title }), async requests => {
-    submissions.push(requests);
-    return { tasks };
-  }, (entry, task) => queued.push([entry, task]));
+test('subtitle downloads use configured languages when the resource has no choices', async () => {
+  const { readDownloadForm, validateDownloadForm, buildDownloadRequest } = await import('../src/download/form.mjs');
+  const controls = Object.fromEntries(Object.entries(DOWNLOAD_DEFAULTS).map(([key, value]) =>
+    [key, { value: String(value), checked: value === true }]));
+  const item = { title: '第一集', url, subtitleLanguages: [] };
+  const resource = { type: 'favorite', title: '收藏夹', items: [item] };
+  const read = (modes, subtitleValues) =>
+    readDownloadForm({ sourceUrl: url, resource, selectedItems: [item], modes, controls, subtitleValues });
 
-  assert.deepEqual(await submit([]), { queued: 0, remaining: 0, error: null });
-  assert.deepEqual(await submit(entries), { queued: 2, remaining: 0, error: null });
-  assert.deepEqual(submissions, [[{ title: 'A' }, { title: 'B' }]]);
-  assert.deepEqual(queued, [['A', tasks[0]], ['B', tasks[1]]]);
+  for (const embedSubs of [false, true]) {
+    controls.embedSubs.checked = embedSubs;
+    const modes = embedSubs ? ['video'] : ['subtitle'];
+    for (const [setting, expected] of [[' en ', 'en'], ['', 'all']]) {
+      controls.subtitleLangs.value = setting;
+      const form = read(modes, []);
+      assert.equal(validateDownloadForm(form), '');
+      const request = buildDownloadRequest(form, item);
+      assert.equal(request.subtitleLangs, expected);
+      assert.ok(!('subtitleValues' in request));
+      assert.ok(!('hasSubtitleOptions' in request));
+    }
+  }
+
+  item.subtitleLanguages.push({ value: 'zh-Hans:normal', label: '中文字幕' });
+  controls.subtitleLangs.value = 'en';
+  assert.equal(validateDownloadForm(read(['video'], [])), '请至少选择字幕语言');
+  controls.embedSubs.checked = false;
+  assert.equal(validateDownloadForm(read(['subtitle'], [])), '请至少选择字幕语言');
+  const videoOnly = read(['video'], []);
+  assert.equal(validateDownloadForm(videoOnly), '');
+  assert.equal(buildDownloadRequest(videoOnly, item).subtitleLangs, 'en');
+  const selected = read(['subtitle'], ['zh-Hans:normal']);
+  assert.equal(validateDownloadForm(selected), '');
+  assert.equal(buildDownloadRequest(selected, item).subtitleLangs, 'zh-Hans');
 });
 
-test('batch submission keeps all entries pending when the queue rejects or returns incomplete tasks', async () => {
+test('batch submission sends the complete request list once and returns tasks in order', async () => {
   const { enqueueBatchItems } = await import('../src/download/submit.mjs');
-  const entries = ['A', 'B'];
-  const failure = new Error('queue unavailable');
-  const submit = startDownloads => enqueueBatchItems(entries, entry => entry, startDownloads,
-    () => assert.fail('Unconfirmed task reported as queued'));
+  const requests = [{ title: 'A' }, { title: 'B' }];
+  const tasks = [{ id: 'first' }, { id: 'second' }];
+  const submissions = [];
+  const startDownloads = async items => {
+    submissions.push(items);
+    return { tasks };
+  };
+  assert.deepEqual(await enqueueBatchItems([], startDownloads), []);
+  assert.deepEqual(await enqueueBatchItems(requests, startDownloads), tasks);
+  assert.deepEqual(submissions, [requests]);
+});
 
-  assert.deepEqual(await submit(async () => { throw failure; }), { queued: 0, remaining: 2, error: failure });
-  const incomplete = await submit(async () => ({ tasks: [{ id: 'first' }, {}] }));
-  assert.equal(incomplete.queued, 0);
-  assert.equal(incomplete.remaining, 2);
-  assert.match(incomplete.error.message, /任务编号/);
+test('batch submission rejects a failed request or an incomplete set of task IDs', async () => {
+  const { enqueueBatchItems } = await import('../src/download/submit.mjs');
+  const requests = [{ title: 'A' }, { title: 'B' }];
+  await assert.rejects(enqueueBatchItems(requests, async () => { throw new Error('queue unavailable'); }), /queue unavailable/);
+  for (const tasks of [undefined, [{ id: 'first' }], [{ id: 'first' }, {}]]) {
+    await assert.rejects(enqueueBatchItems(requests, async () => ({ tasks })), /任务编号/);
+  }
 });
 
 test('queue serialization preserves task options without runtime state', () => {
@@ -216,7 +244,7 @@ test('queue respects concurrency and completes queued work', async () => {
     }
   });
   for (const id of ['a', 'b', 'c']) {
-    queue.enqueue({ id, url: id, contentModes: ['video'] });
+    queue.enqueueMany([{ id, url: id, contentModes: ['video'] }]);
   }
   assert.deepEqual(started, ['a', 'b']);
   releaseFirst.resolve();
@@ -230,8 +258,8 @@ test('queue respects concurrency and completes queued work', async () => {
 
 test('queue can cancel a queued task', () => {
   const queue = createDownloadQueue({ read: () => [], write: () => {}, serialize: task => task, processTask: () => new Promise(() => {}), maxConcurrency: () => 1 });
-  queue.enqueue({ id: 'active', url: 'a', contentModes: ['video'] });
-  queue.enqueue({ id: 'queued', url: 'b', contentModes: ['video'] });
+  queue.enqueueMany([{ id: 'active', url: 'a', contentModes: ['video'] }]);
+  queue.enqueueMany([{ id: 'queued', url: 'b', contentModes: ['video'] }]);
   assert.equal(queue.cancelQueued('queued').id, 'queued');
   assert.equal(queue.cancelQueued('missing'), null);
 });
