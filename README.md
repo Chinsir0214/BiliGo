@@ -2,7 +2,7 @@
 
 BiliGo is a focused Windows desktop downloader for Bilibili, powered by Electron, yt-dlp, and ffmpeg.
 
-## 1.6.0
+## 1.6.1
 
 - From task history, export a download's danmaku XML as an ASS subtitle file. If the download also includes a video, you can save an MP4 with the comments burned in or an MKV with a subtitle track you can toggle during playback.
 - Fixed QR sign-in when Bilibili returns a ticket that needs to be exchanged for a session cookie. Subtitle downloads now use your saved language setting when no language list is available, and a failed batch keeps your selection ready to retry.
@@ -58,10 +58,10 @@ BiliGo is a focused Windows desktop downloader for Bilibili, powered by Electron
 
 ## Download
 
-Download either Windows package from the [v1.6.0 release](https://github.com/Chinsir0214/BiliGo/releases/tag/v1.6.0).
+Download either Windows package from the [v1.6.1 release](https://github.com/Chinsir0214/BiliGo/releases/tag/v1.6.1).
 
-- [BiliGo-Setup-1.6.0.exe](https://github.com/Chinsir0214/BiliGo/releases/download/v1.6.0/BiliGo-Setup-1.6.0.exe) installs BiliGo and includes an in-app update check.
-- [BiliGo-1.6.0-portable.exe](https://github.com/Chinsir0214/BiliGo/releases/download/v1.6.0/BiliGo-1.6.0-portable.exe) runs without installation.
+- [BiliGo-Setup-1.6.1.exe](https://github.com/Chinsir0214/BiliGo/releases/download/v1.6.1/BiliGo-Setup-1.6.1.exe) installs BiliGo and includes an in-app update check.
+- [BiliGo-1.6.1-portable.exe](https://github.com/Chinsir0214/BiliGo/releases/download/v1.6.1/BiliGo-1.6.1-portable.exe) runs without installation.
 
 Both packages include the project-provided Windows builds of yt-dlp and ffmpeg. No separate tool installation is required.
 
