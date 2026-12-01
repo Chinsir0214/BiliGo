@@ -11,7 +11,7 @@ function boundedString(value, max, label, allowEmpty = false) {
 }
 
 function registerHandlers({
-  ipcMain, isTrustedSender, app, authSession, resourceParser, downloads,
+  ipcMain, isTrustedSender, app, authSession, resourceParser, downloads, danmaku,
   checkForUpdates, shell, clipboard, dialog, getWindow
 }) {
   function handle(channel, fn) {
@@ -50,6 +50,14 @@ function registerHandlers({
   handle('download:retry', id => downloads.retry(boundedString(id, 80, '下载任务 ID')));
   handle('queue:list', () => downloads.listQueue());
   handle('history:list', () => downloads.readHistory());
+  handle('danmaku:export-ass', id => danmaku.exportAss(boundedString(id, 80, '记录 ID')));
+  handle('danmaku:render-video', request => {
+    const recordId = boundedString(request?.recordId, 80, '记录 ID');
+    const { format } = request;
+    if (format !== 'mp4' && format !== 'mkv') throw new TypeError('弹幕视频格式无效');
+    return danmaku.renderVideo({ recordId, format });
+  });
+  handle('danmaku:cancel', () => danmaku.cancel());
   handle('history:clear', () => { downloads.writeHistory([]); return true; });
   handle('history:remove', ids => {
     if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string' && id.length <= 80)) {

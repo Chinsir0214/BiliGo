@@ -3,14 +3,17 @@ import { errorMessage, fileSize, modeLabel } from '../format.mjs';
 const visibleFields = ['id', 'completedAt', 'status', 'title', 'mode', 'file', 'outputDir', 'sizeBytes', 'fileCount', 'error', 'url'];
 
 export function sameHistoryRecord(a, b) {
-  return visibleFields.every(key => a[key] === b[key]) && Boolean(a.retryTask) === Boolean(b.retryTask);
+  const filesA = Array.isArray(a.files) ? a.files : [];
+  const filesB = Array.isArray(b.files) ? b.files : [];
+  return visibleFields.every(key => a[key] === b[key]) && Boolean(a.retryTask) === Boolean(b.retryTask)
+    && filesA.length === filesB.length && filesA.every((file, index) => file === filesB[index]);
 }
 
 export function mergeHistoryRecords(snapshot, recent) {
   return [...recent.values()].reverse().concat(snapshot.filter(record => !recent.has(String(record.id))));
 }
 
-export function historyCard(document, item, isPlayableMediaPath) {
+export function historyCard(document, item, options) {
   function element(tag, className, content) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -46,7 +49,11 @@ export function historyCard(document, item, isPlayableMediaPath) {
 
   const actions = element('div', 'history-actions');
   if (item.status === 'failed' && item.retryTask) actions.append(action('retryTask', item.id, '重试'));
-  if (isPlayableMediaPath(item.file)) actions.append(action('openFile', item.file, '打开文件'));
+  if (options.isPlayableMediaPath(item.file)) actions.append(action('openFile', item.file, '打开文件'));
+  if (Array.isArray(item.files) && item.files.some(options.isDanmakuXmlPath)) {
+    actions.append(action('exportAss', item.id, '导出字幕'));
+    if (item.files.some(options.isDanmakuVideoPath)) actions.append(action('renderVideo', item.id, '合成弹幕视频'));
+  }
   actions.append(action('copyLink', item.url, '复制链接'));
   if (item.outputDir) actions.append(action('openFolder', item.outputDir, '打开文件夹'));
   node.append(label, main, actions);
@@ -58,8 +65,15 @@ export function createHistory(ctx) {
   const list = $('#historyList');
   const empty = list.querySelector('.empty-state');
   const dialog = $('#confirmClearHistoryModal');
+  const videoDialog = $('#danmakuVideoModal');
+  const progress = $('#danmakuProgress');
+  const track = $('#danmakuProgressTrack');
+  const cancelRender = $('#cancelDanmaku');
   const cards = new Map();
   const retrying = new Set();
+  const exportingAss = new Set();
+  let selectedVideo;
+  let rendering;
   let recentRead;
   let mutating = false;
 
@@ -74,22 +88,27 @@ export function createHistory(ctx) {
     card.classList.toggle('is-selected', selected);
   }
 
-  function showRetryState(button, busy) {
+  function setActionLabel(button, disabled, text) {
     if (!button) return;
-    button.disabled = busy;
-    button.querySelector('[data-label]').textContent = busy ? '重试中' : '重试';
+    button.disabled = disabled;
+    button.querySelector('[data-label]').textContent = text;
   }
 
   function getCard(record) {
     const id = String(record.id);
     const existing = cards.get(id);
     if (existing && sameHistoryRecord(existing.record, record)) return existing.node;
-    const node = historyCard(document, record, options.isPlayableMediaPath);
+    const node = historyCard(document, record, options);
     if (existing) {
       selectCard(node, existing.node.querySelector('[data-history-id]').checked);
       existing.node.replaceWith(node);
     }
-    if (retrying.has(id)) showRetryState(node.querySelector('[data-retry-task]'), true);
+    if (retrying.has(id)) setActionLabel(node.querySelector('[data-retry-task]'), true, '重试中');
+    if (exportingAss.has(id)) setActionLabel(node.querySelector('[data-export-ass]'), true, '导出中…');
+    if (rendering) {
+      const renderButton = node.querySelector('[data-render-video]');
+      if (renderButton) renderButton.disabled = true;
+    }
     cards.set(id, { node, record });
     return node;
   }
@@ -151,7 +170,7 @@ export function createHistory(ctx) {
   async function retry(button, id) {
     if (retrying.has(id)) return;
     retrying.add(id);
-    showRetryState(button, true);
+    setActionLabel(button, true, '重试中');
     try {
       const active = await ctx.tasks.withTaskUpdates(async updates => {
         const task = await api.retryDownload(id);
@@ -162,9 +181,78 @@ export function createHistory(ctx) {
       toast(`重试失败：${errorMessage(error)}`);
     } finally {
       retrying.delete(id);
-      showRetryState(button, false);
+      setActionLabel(button, false, '重试');
       const current = cards.get(id)?.node.querySelector('[data-retry-task]');
-      if (current !== button) showRetryState(current, false);
+      if (current !== button) setActionLabel(current, false, '重试');
+    }
+  }
+
+  async function exportAss(button, recordId) {
+    if (exportingAss.has(recordId)) return;
+    exportingAss.add(recordId);
+    setActionLabel(button, true, '导出中…');
+    try {
+      const { outputPath } = await api.exportDanmakuAss(recordId);
+      toast(`弹幕字幕已保存至 ${outputPath}`);
+    } catch (error) {
+      toast(`导出字幕失败：${errorMessage(error)}`);
+    } finally {
+      exportingAss.delete(recordId);
+      setActionLabel(cards.get(recordId)?.node.querySelector('[data-export-ass]'), false, '导出字幕');
+    }
+  }
+
+  function closeVideoDialog() {
+    selectedVideo = undefined;
+    modal.close(videoDialog);
+  }
+
+  function updateProgress({ recordId, percent }) {
+    if (!rendering || recordId !== rendering.id) return;
+    const known = Number.isFinite(percent);
+    if (known) track.value = Math.min(100, Math.max(0, Math.round(percent)));
+    else track.removeAttribute('value');
+    $('#danmakuPercent').textContent = known ? `${track.value}%` : '处理中…';
+  }
+
+  async function startRender() {
+    if (!selectedVideo || rendering || !modal.isOpen(videoDialog)) return;
+    const { id, title } = selectedVideo;
+    const format = $('#danmakuMkv').checked ? 'mkv' : 'mp4';
+    closeVideoDialog();
+    rendering = { id };
+    for (const button of list.querySelectorAll('[data-render-video]')) button.disabled = true;
+    $('#danmakuProgressTitle').textContent = `正在合成：${title}`;
+    updateProgress({ recordId: id, percent: null });
+    cancelRender.disabled = false;
+    progress.hidden = false;
+    cancelRender.focus();
+    try {
+      const { outputPath } = await api.renderDanmakuVideo({ recordId: id, format });
+      toast(`弹幕视频已保存至 ${outputPath}`);
+    } catch (error) {
+      const message = errorMessage(error);
+      toast(message.endsWith('已取消弹幕视频导出') ? '已取消合成弹幕视频' : `合成弹幕视频失败：${message}`);
+    } finally {
+      const restoreFocus = progress.contains(document.activeElement);
+      rendering = undefined;
+      progress.hidden = true;
+      for (const button of list.querySelectorAll('[data-render-video]')) button.disabled = false;
+      if (restoreFocus) cards.get(id)?.node.querySelector('[data-render-video]')?.focus();
+    }
+  }
+
+  async function cancelRendering() {
+    const job = rendering;
+    if (!job || cancelRender.disabled) return;
+    track.focus();
+    cancelRender.disabled = true;
+    try {
+      await api.cancelDanmaku();
+    } catch (error) {
+      if (rendering !== job) return;
+      cancelRender.disabled = false;
+      toast(`取消合成失败：${errorMessage(error)}`);
     }
   }
 
@@ -172,6 +260,16 @@ export function createHistory(ctx) {
     const button = event.target.closest('button');
     if (!button || button.disabled || !list.contains(button)) return;
     const { retryTask, openFile, openFolder, copyLink } = button.dataset;
+    if (button.dataset.exportAss !== undefined) return exportAss(button, button.dataset.exportAss);
+    if (button.dataset.renderVideo !== undefined) {
+      if (rendering) return;
+      const record = cards.get(button.dataset.renderVideo)?.record;
+      if (record && modal.open(videoDialog, button, $('#danmakuMp4'), closeVideoDialog)) {
+        $('#danmakuMp4').checked = true;
+        selectedVideo = record;
+      }
+      return;
+    }
     if (retryTask !== undefined) return retry(button, retryTask);
     if (openFile !== undefined) {
       if (!openFile) return toast('没有可打开的文件');
@@ -230,6 +328,10 @@ export function createHistory(ctx) {
   }
 
   function bind() {
+    ctx.on('danmaku:progress', updateProgress);
+    $('#closeDanmakuVideo').addEventListener('click', closeVideoDialog);
+    $('#confirmDanmakuVideo').addEventListener('click', startRender);
+    cancelRender.addEventListener('click', cancelRendering);
     list.addEventListener('click', onClick);
     list.addEventListener('change', event => {
       const box = event.target;

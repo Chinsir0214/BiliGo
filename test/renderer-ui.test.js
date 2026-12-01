@@ -189,13 +189,65 @@ async function runBrowserProbes() {
     const downloadSubmitted = window.downloadRequests.length === 1 && window.downloadRequests[0].title === '测试条目' && !!document.querySelector('[data-task=submitted]') && document.querySelector('#toast').textContent === '已将 1 个视频分别加入下载队列';
     return { iconWhileLoading, parseIconRestored, submissionBusy, downloadSubmitted };
   }
+  async function historyExports() {
+    const $ = selector => document.querySelector(selector);
+    const record = { id: 'danmaku', title: '第一集', files: ['video.xml', 'video.mp4'] };
+    window.bili.history = async () => [record];
+    $('[data-view=history]').click();
+    await settle();
+    let finish;
+    window.bili.exportDanmakuAss = () => new Promise(resolve => { finish = resolve; });
+    const ass = $('[data-export-ass]');
+    const progress = $('#danmakuProgress');
+    ass.click();
+    const assBusy = ass.disabled && progress.hidden;
+    finish({ outputPath: 'video.ass' });
+    await settle();
+    const assSaved = !ass.disabled && $('#toast').textContent.includes('video.ass');
+    const trigger = $('[data-render-video]');
+    const dialog = $('#danmakuVideoModal');
+    trigger.click();
+    const modalFocused = shell.inert && document.activeElement.id === 'danmakuMp4';
+    key('Escape');
+    const dismissed = dialog.classList.contains('hidden') && document.activeElement === trigger;
+    let request, fail;
+    window.bili.renderDanmakuVideo = data => {
+      request = data;
+      return new Promise((resolve, reject) => { finish = resolve; fail = reject; });
+    };
+    window.bili.cancelDanmaku = async () => fail(new Error('已取消弹幕视频导出'));
+    trigger.click();
+    $('#danmakuMkv').click();
+    $('#confirmDanmakuVideo').click();
+    const track = $('#danmakuProgressTrack');
+    const started = request.recordId === record.id && request.format === 'mkv' && dialog.classList.contains('hidden')
+      && !shell.inert && !progress.hidden && track.position === -1 && trigger.disabled;
+    window.emitBili('danmaku:progress', { recordId: 'other', percent: 78 });
+    const ignoredOther = track.position === -1;
+    window.emitBili('danmaku:progress', { recordId: record.id, percent: 62 });
+    const advanced = track.value === 62 && $('#danmakuPercent').textContent === '62%';
+    $('#cancelDanmaku').click();
+    await settle();
+    const cancelled = progress.hidden && !trigger.disabled && $('#toast').textContent === '已取消合成弹幕视频';
+    trigger.click();
+    $('#confirmDanmakuVideo').click();
+    finish({ outputPath: 'video [弹幕].mp4' });
+    await settle();
+    const saved = request.format === 'mp4' && progress.hidden && $('#toast').textContent.includes('video [弹幕].mp4');
+    trigger.click();
+    $('#confirmDanmakuVideo').click();
+    fail(new Error('编码失败'));
+    await settle();
+    const failed = progress.hidden && !trigger.disabled && $('#toast').textContent.includes('编码失败');
+    return { assBusy, assSaved, modalFocused, dismissed, started, ignoredOther, advanced, cancelled, saved, failed };
+  }
   try {
     await import('/renderer/main.mjs');
     if (document.readyState !== 'complete')
       await new Promise(resolve => window.addEventListener('load', resolve, { once: true }));
     await waitFor(() => document.querySelector('[data-task=queued]') && document.querySelector('#downloadDirText').textContent === 'Downloads/BiliGo', 'renderer did not restore settings and tasks');
     const outcome = {};
-    for (const probe of [customSelects, navigation, loginDialog, settings, downloadFeedback, downloadSubmission]) {
+    for (const probe of [customSelects, navigation, loginDialog, settings, downloadFeedback, downloadSubmission, historyExports]) {
       outcome[probe.name] = await probe();
     }
     output.textContent = JSON.stringify(outcome);
@@ -343,6 +395,10 @@ test('renderer DOM supports controls, dialogs, and download feedback', async t =
       parseIconRestored: true,
       submissionBusy: true,
       downloadSubmitted: true
+    });
+    assert.deepEqual(outcome.historyExports, {
+      assBusy: true, assSaved: true, modalFocused: true, dismissed: true, started: true,
+      ignoredOther: true, advanced: true, cancelled: true, saved: true, failed: true
     });
   } finally {
     await new Promise(done => server.close(done));

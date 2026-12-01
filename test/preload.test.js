@@ -44,6 +44,9 @@ test('bili exposes the expected methods and forwards each invocation and its res
     ['history', 'history:list'],
     ['clearHistory', 'history:clear'],
     ['removeHistory', 'history:remove', ['id-1', 'id-2']],
+    ['exportDanmakuAss', 'danmaku:export-ass', 'id-1'],
+    ['renderDanmakuVideo', 'danmaku:render-video', { recordId: 'id-1', format: 'mkv' }],
+    ['cancelDanmaku', 'danmaku:cancel'],
     ['getSettings', 'settings:get'],
     ['resetSettings', 'settings:reset'],
     ['setSettings', 'settings:set', { downloadDir: '/downloads' }],
@@ -63,7 +66,7 @@ test('bili exposes the expected methods and forwards each invocation and its res
 test('on accepts each allowed event and unsubscribes only its own listener', t => {
   const { api, ipcRenderer } = loadBridge(t);
   const events = ['login:success', 'login:scanned', 'login:expired', 'login:error',
-    'download:progress', 'download:done', 'app:error'];
+    'download:progress', 'download:done', 'danmaku:progress', 'app:error'];
   for (const channel of events) {
     const callback = t.mock.fn();
     const other = t.mock.fn();

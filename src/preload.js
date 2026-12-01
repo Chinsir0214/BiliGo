@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const allowedEvents = new Set([
   'login:success', 'login:scanned', 'login:expired', 'login:error',
-  'download:progress', 'download:done', 'app:error'
+  'download:progress', 'download:done', 'danmaku:progress', 'app:error'
 ]);
 
 contextBridge.exposeInMainWorld('bili', {
@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld('bili', {
   history: () => ipcRenderer.invoke('history:list'),
   clearHistory: () => ipcRenderer.invoke('history:clear'),
   removeHistory: ids => ipcRenderer.invoke('history:remove', ids),
+  exportDanmakuAss: recordId => ipcRenderer.invoke('danmaku:export-ass', recordId),
+  renderDanmakuVideo: request => ipcRenderer.invoke('danmaku:render-video', request),
+  cancelDanmaku: () => ipcRenderer.invoke('danmaku:cancel'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   resetSettings: () => ipcRenderer.invoke('settings:reset'),
   setSettings: changes => ipcRenderer.invoke('settings:set', changes),

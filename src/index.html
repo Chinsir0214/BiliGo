@@ -231,6 +231,12 @@
                 </button>
               </div>
             </div>
+            <div id="danmakuProgress" class="danmaku-progress" hidden>
+              <label id="danmakuProgressTitle" for="danmakuProgressTrack"></label>
+              <span id="danmakuPercent" aria-hidden="true"></span>
+              <button type="button" id="cancelDanmaku" class="ghost-button" aria-label="取消合成弹幕视频">取消</button>
+              <progress id="danmakuProgressTrack" class="progress-track" max="100" tabindex="-1"></progress>
+            </div>
             <div id="historyList" class="history-list" role="group" aria-label="任务记录">
               <div class="empty-state compact">
                 <div class="empty-icon" data-icon="history" aria-hidden="true"></div>
@@ -458,6 +464,21 @@
           <button type="button" id="confirmClearHistory" class="primary-button settings-button">
             <span data-label>清空历史</span>
           </button>
+        </div>
+      </div>
+    </div>
+    <div id="danmakuVideoModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="danmakuVideoTitle" tabindex="-1">
+      <div class="modal-card">
+        <button type="button" id="closeDanmakuVideo" class="modal-close" aria-label="关闭">
+          <span data-icon="dismiss" aria-hidden="true"></span>
+        </button>
+        <h2 id="danmakuVideoTitle">合成弹幕视频</h2>
+        <div class="danmaku-formats" role="radiogroup" aria-label="输出格式">
+          <label for="danmakuMp4"><input id="danmakuMp4" type="radio" name="danmakuFormat" value="mp4" checked />烧录进画面 (MP4)</label>
+          <label for="danmakuMkv"><input id="danmakuMkv" type="radio" name="danmakuFormat" value="mkv" />封装可开关字幕 (MKV)</label>
+        </div>
+        <div class="confirm-actions">
+          <button type="button" id="confirmDanmakuVideo" class="primary-button settings-button">开始合成</button>
         </div>
       </div>
     </div>

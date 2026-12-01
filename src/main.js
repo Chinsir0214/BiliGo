@@ -20,6 +20,7 @@ function createAppRuntime(overrides = {}) {
     createTaskWorkspace = require('./download/file-workspace').createTaskWorkspace,
     createLocalDataReader = require('./local-data').createLocalDataReader,
     createDownloadService = require('./services/download-service').createDownloadService,
+    createDanmakuService = require('./services/danmaku-service').createDanmakuService,
     createUpdateChecker = require('./update').createUpdateChecker,
     registerHandlers = require('./ipc/register-handlers').registerHandlers,
     resolveTool = require('./tools').resolveTool,
@@ -91,6 +92,9 @@ function createAppRuntime(overrides = {}) {
       queueStore: createQueueStore(path.join(dataDir, 'queue.json')),
       makeWorkspace: createTaskWorkspace
     });
+    const danmaku = createDanmakuService({
+      readHistory: downloads.readHistory, send, resolveTool, makeWorkspace: createTaskWorkspace
+    });
     const checkForUpdates = createUpdateChecker({
       getCurrentVersion: () => app.getVersion(),
       checkForUpdates: () => {
@@ -152,7 +156,7 @@ function createAppRuntime(overrides = {}) {
     }
 
     registerHandlers({
-      ipcMain, isTrustedSender, app, authSession, resourceParser, downloads,
+      ipcMain, isTrustedSender, app, authSession, resourceParser, downloads, danmaku,
       checkForUpdates, shell, clipboard, dialog, getWindow
     });
 
@@ -174,6 +178,7 @@ function createAppRuntime(overrides = {}) {
       const shutdowns = [
         () => resourceParser.shutdown(),
         () => danmakuDownloader.shutdown(),
+        () => danmaku.shutdown(),
         () => authSession.shutdown(),
         () => downloads.shutdown()
       ];

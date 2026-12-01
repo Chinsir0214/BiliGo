@@ -7,6 +7,7 @@ const { EventEmitter } = require('node:events');
 const { createAppRuntime } = require('../src/main');
 const { createLocalDataReader } = require('../src/local-data');
 const { createQueueStore } = require('../src/download/queue-store');
+const { createTaskWorkspace } = require('../src/download/file-workspace');
 
 function mainFixture(t, { settings = '{}', history = '[]', overrides = {} } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'biligo-main-'));
@@ -187,6 +188,56 @@ for (const status of ['completed', 'failed']) {
   });
 }
 
+test('quit waits for both ASS exports to publish and clean their workspaces', async t => {
+  const gates = new Map(['first', 'second'].map(id => [id, {
+    started: Promise.withResolvers(), release: Promise.withResolvers()
+  }]));
+  const fixture = mainFixture(t, { overrides: {
+    createTaskWorkspace(options) {
+      const workspace = createTaskWorkspace(options);
+      const gate = gates.get(path.basename(options.destinationRoot));
+      return {
+        ...workspace,
+        async commit(destination) {
+          gate.started.resolve(workspace.stageDir);
+          await gate.release.promise;
+          return workspace.commit(destination);
+        }
+      };
+    }
+  } });
+  const records = [...gates.keys()].map(id => {
+    const outputDir = path.join(fixture.downloadDir, id);
+    fs.mkdirSync(outputDir);
+    const xml = path.join(outputDir, 'source.xml');
+    fs.writeFileSync(xml, '<i><d p="1,1,25,16777215">导出</d></i>');
+    return { id, outputDir, files: [xml] };
+  });
+  fixture.put('history.json', JSON.stringify(records));
+  await fixture.start();
+  const exports = records.map(record => fixture.invoke('danmaku:export-ass', record.id));
+  try {
+    const stages = await Promise.all([...gates.values()].map(gate => gate.started.promise));
+    const stagesAtExit = fixture.exited.then(() => stages.filter(stage => fs.existsSync(stage)));
+    fixture.quit();
+    gates.get('first').release.resolve();
+    const first = await exports[0];
+    assert.ok(fs.existsSync(first.outputPath));
+    assert.equal(fs.existsSync(stages[0]), false);
+    assert.equal(fs.existsSync(stages[1]), true);
+    assert.equal(fixture.completedQuits, 0);
+    await assert.rejects(async () => fixture.invoke('danmaku:export-ass', 'first'), /正在退出/);
+    gates.get('second').release.resolve();
+    const second = await exports[1];
+    assert.ok(fs.existsSync(second.outputPath));
+    assert.deepEqual(await stagesAtExit, []);
+    assert.equal(fixture.completedQuits, 1);
+  } finally {
+    for (const gate of gates.values()) gate.release.resolve();
+    await Promise.allSettled(exports);
+  }
+});
+
 test('failed settings restore preserves the saved queue through quit and reports after window load', async t => {
   const fixture = mainFixture(t, { settings: '{' });
   await fixture.start();
@@ -344,6 +395,22 @@ test('history:remove requires an array and persists only the selected removals',
   assert.equal(fixture.invoke('history:remove', ['remove']), true);
   assert.deepEqual(fixture.invoke('history:list'), [items[0]]);
   assert.deepEqual(JSON.parse(fixture.read('history.json')).items, [items[0]]);
+});
+
+test('danmaku IPC forwards only the history ID and supported format', async t => {
+  const renderVideo = t.mock.fn(async () => ({ outputPath: 'movie [弹幕].mkv' }));
+  const fixture = mainFixture(t, { overrides: {
+    createDanmakuService: () => ({ renderVideo, cancel() {}, shutdown() {} })
+  } });
+  await fixture.start();
+  assert.throws(() => fixture.invoke('danmaku:export-ass', { xml: '/other.xml' }), /记录 ID无效/);
+  assert.throws(() => fixture.invoke('danmaku:render-video', null), /记录 ID无效/);
+  assert.throws(() => fixture.invoke('danmaku:render-video', { recordId: 'task', format: 'avi' }), /格式无效/);
+  const result = await fixture.invoke('danmaku:render-video', {
+    recordId: 'task', format: 'mkv', videoPath: '/other.mp4', outputDir: '/elsewhere'
+  });
+  assert.equal(result.outputPath, 'movie [弹幕].mkv');
+  assert.deepEqual(renderVideo.mock.calls[0].arguments, [{ recordId: 'task', format: 'mkv' }]);
 });
 
 test('settings:set returns normalized settings and starts queued work when concurrency increases', async t => {

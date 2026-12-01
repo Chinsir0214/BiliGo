@@ -89,7 +89,7 @@ function fixture(api = {}) {
     },
     window: new EventTarget(), on: (name, cb) => events.set(name, cb),
     modal: { open: node => { dialog = node; return true; }, close: () => { dialog = null; }, isOpen: node => node === dialog },
-    toast: message => messages.push(message), options: { isPlayableMediaPath: () => false }
+    toast: message => messages.push(message), options: require('../src/download/options')
   };
 }
 
@@ -159,16 +159,31 @@ test('queue restoration replays latest progress by ID and terminal events win ov
 
 test('history file counts are coerced and untrusted titles remain text', async () => {
   const { historyCard } = await import('../src/renderer/features/history.mjs');
-  const { document } = fixture();
+  const { document, options } = fixture();
   const payload = '<img src=x onerror=alert(1)>';
   for (const [fileCount, expected] of [[payload, 0], ['13', 13]]) {
-    const card = historyCard(document, { id: 'a', title: payload, fileCount }, () => false);
+    const card = historyCard(document, { id: 'a', title: payload, fileCount }, options);
     const [title, metadata] = card.children[1].children;
     assert.equal(title.textContent, payload);
     assert.equal(title.children.length, 0);
     assert.ok(metadata.textContent.includes(expected + ' 个文件'));
     assert.ok(!metadata.textContent.includes(payload));
   }
+});
+
+test('history actions reflect changes to the recorded files even when the file count stays the same', async () => {
+  const { historyCard, sameHistoryRecord } = await import('../src/renderer/features/history.mjs');
+  const { document, options } = fixture();
+  const record = files => ({ id: 'record', files, fileCount: 2 });
+  const audio = record(['弹幕.XML', '音乐.m4a']);
+  const video = record(['弹幕.XML', '视频.MP4']);
+  const actions = item => historyCard(document, item, options).all().filter(node => node.tag === 'button').map(node => node.dataset);
+  assert.equal(sameHistoryRecord(audio, record([...audio.files])), true);
+  assert.equal(sameHistoryRecord(audio, video), false);
+  assert.equal(actions(audio).some(data => data.exportAss === 'record'), true);
+  assert.equal(actions(audio).some(data => 'renderVideo' in data), false);
+  assert.equal(actions(video).some(data => data.renderVideo === 'record'), true);
+  assert.equal(actions(record(undefined)).some(data => 'exportAss' in data), false);
 });
 
 test('retry clicks restore the action on success and rejection', async () => {

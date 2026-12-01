@@ -11,6 +11,14 @@
     return typeof filePath === 'string' && MEDIA_FILE_PATTERN.test(filePath);
   }
 
+  function isDanmakuXmlPath(filePath) {
+    return typeof filePath === 'string' && /\.xml$/i.test(filePath);
+  }
+
+  function isDanmakuVideoPath(filePath) {
+    return typeof filePath === 'string' && /\.(mp4|mkv|webm|mov)$/i.test(filePath);
+  }
+
   function normalizeVideoQuality(value) {
     return value === 'bv' ? DEFAULT_VIDEO_QUALITY : value;
   }
@@ -55,5 +63,5 @@
       : DEFAULT_FRAGMENT_THREADS;
   }
 
-  return { MEDIA_FILE_EXTENSIONS, MEDIA_FILE_PATTERN, isPlayableMediaPath, DEFAULT_VIDEO_QUALITY, normalizeVideoQuality, isAllowedBilibiliInputUrl, MEDIA_MODES, DEFAULT_FRAGMENT_THREADS, normalizeContentModes, getMediaCapabilities, parseRetryCount, normalizeFragmentThreads };
+  return { MEDIA_FILE_EXTENSIONS, MEDIA_FILE_PATTERN, isPlayableMediaPath, isDanmakuXmlPath, isDanmakuVideoPath, DEFAULT_VIDEO_QUALITY, normalizeVideoQuality, isAllowedBilibiliInputUrl, MEDIA_MODES, DEFAULT_FRAGMENT_THREADS, normalizeContentModes, getMediaCapabilities, parseRetryCount, normalizeFragmentThreads };
 });
