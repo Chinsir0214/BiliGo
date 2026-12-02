@@ -20,6 +20,12 @@ export function initCustomSelect(wrapper, { select, multiple, emptyLabel, menuId
     if (open && button.disabled) return;
     if (open) closeOthers(wrapper);
     wrapper.classList.toggle('open', open);
+    wrapper.classList.remove('open-up');
+    if (open) {
+      const { top, bottom } = button.getBoundingClientRect();
+      const below = document.defaultView.innerHeight - bottom;
+      wrapper.classList.toggle('open-up', menu.getBoundingClientRect().height + 7 > below && top > below);
+    }
     button.setAttribute('aria-expanded', String(open));
   }
 
@@ -28,6 +34,7 @@ export function initCustomSelect(wrapper, { select, multiple, emptyLabel, menuId
     disabled = value;
     if (select) select.disabled = disabled;
     button.disabled = disabled || !menu.childElementCount;
+    wrapper.closest('label')?.classList.toggle('is-disabled', button.disabled);
     if (button.disabled) setOpen(false);
   }
 
@@ -119,7 +126,7 @@ export function createSelects({ $, document }) {
   function closeOthers(except) {
     document.querySelectorAll('.custom-select.open').forEach(wrapper => {
       if (wrapper === except) return;
-      wrapper.classList.remove('open');
+      wrapper.classList.remove('open', 'open-up');
       wrapper.querySelector('.custom-select-button').setAttribute('aria-expanded', 'false');
     });
   }

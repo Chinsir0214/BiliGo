@@ -43,9 +43,14 @@ export function historyCard(document, item, options) {
   const main = element('div', 'history-card-main');
   const size = item.sizeBytes ? ` · ${fileSize(item.sizeBytes)}` : '';
   const count = Math.max(0, Number(item.fileCount) || 0);
-  const status = item.status === 'completed' ? '完成' : item.status === 'cancelled' ? '已取消' : `失败${item.error ? `：${item.error}` : ''}`;
-  main.append(element('strong', '', item.title || ''), element('span', '',
-    `${modeLabel(item.mode)} · ${status} · ${count} 个文件${size} · ${new Date(item.completedAt).toLocaleString()}`));
+  const status = ['completed', 'cancelled'].includes(item.status) ? item.status : 'failed';
+  const statusLabel = { completed: '完成', cancelled: '已取消', failed: '失败' }[status];
+  const error = status === 'failed' && item.error ? ` · ${item.error}` : '';
+  main.append(
+    element('strong', '', item.title || ''),
+    element('span', 'history-meta', `${modeLabel(item.mode)} · ${count} 个文件${size} · ${new Date(item.completedAt).toLocaleString()}${error}`),
+    element('span', `history-status is-${status}`, statusLabel),
+  );
 
   const actions = element('div', 'history-actions');
   if (item.status === 'failed' && item.retryTask) actions.append(action('retryTask', item.id, '重试'));

@@ -527,6 +527,7 @@ test('the system picker grants only the selected file and allows opening its out
   assert.throws(() => fixture.invoke('danmaku:export-ass', { xml: selected }), /不允许使用/);
   assert.equal(await fixture.invoke('danmaku:choose-file', 'xml'), selected);
   const [, options] = fixture.dialog.showOpenDialog.mock.calls[0].arguments;
+  assert.equal(options.title, '选择弹幕 XML');
   assert.deepEqual(options.filters[0].extensions, ['xml']);
   fixture.invoke('danmaku:export-ass', { xml: selected });
   assert.equal(exportAss.mock.calls[0].arguments[0].outputDir, folder);
@@ -537,8 +538,11 @@ test('the system picker grants only the selected file and allows opening its out
   assert.equal(await fixture.invoke('shell:open', folder), true);
   await assert.rejects(fixture.invoke('shell:open', path.dirname(folder)), /不允许打开/);
   await assert.rejects(fixture.invoke('shell:open', missing), { message: '不允许打开该路径' });
-  fixture.dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+  fixture.dialog.showOpenDialog = t.mock.fn(async () => ({ canceled: true, filePaths: [] }));
   assert.equal(await fixture.invoke('danmaku:choose-file', 'video'), null);
+  const [, videoOptions] = fixture.dialog.showOpenDialog.mock.calls[0].arguments;
+  assert.equal(videoOptions.title, '选择视频文件');
+  assert.deepEqual(videoOptions.filters[0].extensions, ['mp4', 'mkv', 'webm', 'mov']);
   fixture.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [] });
   assert.equal(await fixture.invoke('danmaku:choose-file', 'xml'), null);
   await assert.rejects(fixture.invoke('danmaku:choose-file', 'directory'), /类型无效/);

@@ -6,8 +6,10 @@ export function createDanmaku(ctx) {
   const recordSelect = $('#studioRecord');
   const format = $('#studioFormat');
   const smoothFps = $('#studioSmoothFps');
+  const exportHint = $('#studioExportHint');
   const timeline = $('#studioTime');
   const canvas = $('#studioCanvas');
+  const previewFrame = $('.studio-frame');
   const hint = $('#studioPreviewHint');
   const progress = $('#studioProgress');
   const cancel = $('#studioCancel');
@@ -21,6 +23,7 @@ export function createDanmaku(ctx) {
   let exporting = false;
   let rendering = false;
   let outputDir;
+  let outputFolderRequest;
 
   function request() {
     const style = Object.fromEntries(styleFields.map(key => [key, Number($('#' + key).value)]));
@@ -31,6 +34,16 @@ export function createDanmaku(ctx) {
     $('#studioExport').disabled = !source.xml || exporting;
     $('#studioRender').disabled = !source.xml || !source.video || rendering;
     $('#studioExport').textContent = exporting ? '导出中…' : '导出字幕（.ass）';
+    $('#studioRender').textContent = rendering ? '合成中…' : '合成弹幕视频';
+  }
+
+  function syncFormatControls() {
+    const mkv = format.value === 'mkv';
+    format.customControl.setDisabled(!source.video);
+    smoothFps.customControl.setDisabled(!source.video || mkv);
+    exportHint.textContent = !source.video ? '选择视频后可合成 MP4 / MKV'
+      : mkv ? 'MKV 封装可开关字幕轨，随播放器帧率渲染' : '';
+    exportHint.hidden = !exportHint.textContent;
   }
 
   function showTime() {
@@ -49,6 +62,7 @@ export function createDanmaku(ctx) {
         canvas.getContext('2d').drawImage(bitmap, 0, 0);
         canvas.hidden = false;
         hint.hidden = true;
+        previewFrame.dataset.state = 'ready';
         time = frame.time;
         timeline.max = frame.duration;
         timeline.value = time;
@@ -60,19 +74,24 @@ export function createDanmaku(ctx) {
       if (version !== previewVersion) return;
       canvas.hidden = true;
       hint.hidden = false;
-      hint.textContent = '预览失败：' + errorMessage(error);
+      hint.textContent = '预览生成失败：' + errorMessage(error);
+      previewFrame.dataset.state = 'error';
     }
   }
 
   function schedulePreview() {
     clearTimeout(timer);
     const version = ++previewVersion;
+    previewFrame.dataset.state = source.xml ? 'loading' : 'empty';
+    hint.hidden = false;
+    hint.textContent = source.xml ? '正在生成预览…' : '选择弹幕 XML 后显示预览';
     if (source.xml) timer = setTimeout(() => preview(version), 300);
   }
 
   function setSource(xml, video) {
     source = { xml, video };
     outputDir = undefined;
+    outputFolderRequest = undefined;
     $('#studioFolder').hidden = true;
     for (const [selector, file, empty] of [
       ['#studioXml', xml, '未选择弹幕 XML'], ['#studioVideo', video, '未选择视频（可选）']
@@ -87,9 +106,8 @@ export function createDanmaku(ctx) {
     timeline.disabled = true;
     showTime();
     canvas.hidden = true;
-    hint.hidden = false;
-    hint.textContent = xml ? '正在生成预览…' : '选择弹幕 XML 后显示预览';
     syncActions();
+    syncFormatControls();
     schedulePreview();
   }
 
@@ -102,6 +120,7 @@ export function createDanmaku(ctx) {
 
   async function open(recordId) {
     selects.setup(panel);
+    syncFormatControls();
     if (recordId !== undefined) recordSelect.previousElementSibling.querySelector('button').focus();
     const version = ++openVersion;
     const previous = source;
@@ -116,7 +135,7 @@ export function createDanmaku(ctx) {
       if (selected) selectRecord();
     } catch (error) {
       if (version !== openVersion) return;
-      toast('读取任务记录失败：' + errorMessage(error));
+      toast('读取任务记录失败：' + errorMessage(error), { error: true });
     }
   }
 
@@ -131,7 +150,7 @@ export function createDanmaku(ctx) {
       const file = await api.chooseDanmakuFile(kind);
       if (file) setLocal(kind === 'xml' ? file : source.xml, kind === 'video' ? file : source.video);
     } catch (error) {
-      toast('选择文件失败：' + errorMessage(error));
+      toast('选择文件失败：' + errorMessage(error), { error: true });
     }
   }
 
@@ -144,8 +163,12 @@ export function createDanmaku(ctx) {
 
   async function save(video) {
     const input = request();
+    // A video render owns its source's output folder while subtitle exports can run alongside it.
+    if (video || !rendering || !outputFolderRequest) outputFolderRequest = input;
     if (video) {
       rendering = true;
+      outputDir = undefined;
+      $('#studioFolder').hidden = true;
       cancel.disabled = false;
       progress.querySelector('label').textContent = '正在合成：' + $('#studioVideo').textContent;
       progress.hidden = false;
@@ -160,14 +183,15 @@ export function createDanmaku(ctx) {
           smoothFps: smoothFps.disabled || smoothFps.value === 'source' ? false : Number(smoothFps.value)
         })
         : await api.exportDanmakuAss(input);
-      if (input.xml === source.xml && input.video === source.video) {
+      if (input === outputFolderRequest) {
         outputDir = output.outputDir;
         $('#studioFolder').hidden = false;
       }
-      toast((video ? '弹幕视频' : '弹幕字幕') + '已保存至 ' + output.outputPath);
+      toast((video ? '弹幕视频' : '弹幕字幕') + '已保存：' + output.outputPath.split(/[\\/]/).pop());
     } catch (error) {
       const message = errorMessage(error);
-      toast(message.endsWith('已取消弹幕视频导出') ? '已取消合成弹幕视频' : (video ? '合成弹幕视频失败：' : '导出字幕失败：') + message);
+      if (video && message.endsWith('已取消弹幕视频导出')) toast('已取消合成弹幕视频');
+      else toast((video ? '合成弹幕视频失败：' : '导出字幕失败：') + message, { error: true });
     } finally {
       if (video) {
         rendering = false;
@@ -179,9 +203,7 @@ export function createDanmaku(ctx) {
 
   function bind() {
     recordSelect.addEventListener('change', selectRecord);
-    format.addEventListener('change', () => {
-      smoothFps.customControl.setDisabled(format.value === 'mkv');
-    });
+    format.addEventListener('change', syncFormatControls);
     $('#chooseStudioXml').addEventListener('click', () => choose('xml'));
     $('#chooseStudioVideo').addEventListener('click', () => choose('video'));
     $('#clearStudioVideo').addEventListener('click', () => setLocal(source.xml, undefined));
@@ -205,11 +227,11 @@ export function createDanmaku(ctx) {
     cancel.addEventListener('click', async () => {
       cancel.disabled = true;
       try { await api.cancelDanmaku(); }
-      catch (error) { cancel.disabled = false; toast('取消合成失败：' + errorMessage(error)); }
+      catch (error) { cancel.disabled = false; toast('取消合成失败：' + errorMessage(error), { error: true }); }
     });
     $('#studioFolder').addEventListener('click', async () => {
       try { await api.openFolder(outputDir); }
-      catch (error) { toast('打开目录失败：' + errorMessage(error)); }
+      catch (error) { toast('打开目录失败：' + errorMessage(error), { error: true }); }
     });
   }
 

@@ -89,6 +89,7 @@ function registerHandlers({
     const xml = kind === 'xml';
     const win = getWindow();
     const result = await dialog.showOpenDialog(win && !win.isDestroyed() ? win : undefined, {
+      title: xml ? '选择弹幕 XML' : '选择视频文件',
       properties: ['openFile'],
       filters: [xml ? { name: '弹幕 XML', extensions: ['xml'] } : { name: '视频', extensions: ['mp4', 'mkv', 'webm', 'mov'] }]
     });

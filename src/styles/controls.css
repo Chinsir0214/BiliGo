@@ -48,7 +48,6 @@
   font-size: 11px;
 }
 
-.icon-button,
 .text-button,
 .modal-close {
   border: 0;
@@ -57,14 +56,19 @@
 }
 
 .icon-button {
-  padding: 0;
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
   color: var(--muted);
   font-size: 11px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration: none;
+  cursor: pointer;
 }
 
 .icon-button:enabled:hover {
+  background: var(--soft);
   color: var(--ink);
 }
 
@@ -87,8 +91,23 @@ button:disabled {
   cursor: not-allowed;
 }
 
-.selection-download:disabled {
-  opacity: .7;
+.primary-button:disabled {
+  opacity: .55;
+}
+
+.ghost-button:disabled,
+.icon-button:disabled {
+  border-color: var(--line);
+  background: var(--soft);
+  color: var(--muted);
+  opacity: 1;
+}
+
+.text-button:disabled,
+#clearStudioVideo:disabled {
+  border-color: transparent;
+  background: none;
+  opacity: .55;
 }
 
 .selection-download[aria-busy="true"] {
@@ -181,7 +200,7 @@ input[type="checkbox"] {
 
 .custom-select-button {
   position: relative;
-  text-align: center;
+  text-align: left;
 }
 
 .custom-select-button,
@@ -233,10 +252,15 @@ input[type="checkbox"] {
   display: block;
 }
 
+.custom-select.open-up .custom-select-menu {
+  inset-block: auto calc(100% + 7px);
+}
+
 .custom-select-option {
+  position: relative;
   display: block;
   width: 100%;
-  padding: 10px 11px;
+  padding: 10px 32px 10px 11px;
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
@@ -247,17 +271,69 @@ input[type="checkbox"] {
   cursor: pointer;
 }
 
-.custom-select-option:hover,
-.custom-select-option.selected {
-  background: var(--soft);
+.custom-select-option:hover {
+  background: var(--surface-hover);
   color: var(--ink);
 }
 
 .custom-select-option.selected {
+  background: var(--soft);
+  color: var(--ink);
   font-weight: 700;
 }
 
-:is(.format-grid, .settings-grid) > .is-disabled {
+.custom-select-option.selected::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 10px;
+  top: 50%;
+  translate: 0 -50%;
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  mask: url("../assets/fluent/checkmark.svg") center / contain no-repeat;
+  forced-color-adjust: preserve-parent-color;
+}
+
+.custom-select-menu[aria-multiselectable="true"] .custom-select-option {
+  padding-inline: 34px 11px;
+}
+
+.custom-select-menu[aria-multiselectable="true"] .custom-select-option + .custom-select-option {
+  margin-top: 2px;
+}
+
+.custom-select-menu[aria-multiselectable="true"] .custom-select-option::before {
+  position: absolute;
+  inset-inline-start: 11px;
+  top: 50%;
+  translate: 0 -50%;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  content: "";
+}
+
+.custom-select-menu[aria-multiselectable="true"] .custom-select-option.selected::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.custom-select-menu[aria-multiselectable="true"] .custom-select-option.selected::after {
+  inset-inline: 12px auto;
+  width: 12px;
+  height: 12px;
+  background: var(--surface);
+}
+
+label:has(> #studioRecord) .custom-select-option:first-child:not(:last-child) {
+  border-block-end: 1px solid var(--line);
+}
+
+:is(.input-card, .format-grid, .settings-grid, .studio-export-grid) > label.is-disabled {
   color: var(--muted);
 }
 
@@ -266,6 +342,10 @@ input:not([type="checkbox"], [type="range"]):disabled,
 .custom-select-button:disabled {
   color: var(--muted);
   background-color: var(--soft);
+}
+
+.custom-select-button:disabled {
+  border-color: var(--line);
 }
 
 .content-check.is-disabled {
@@ -366,21 +446,6 @@ input:not([type="checkbox"], [type="range"]):disabled,
   color: var(--muted);
 }
 
-@media (forced-colors: active) {
-  .content-check input:checked + .check-box {
-    forced-color-adjust: none;
-    border-color: Highlight;
-    background: Highlight;
-    color: HighlightText;
-  }
-
-  .content-check input:disabled:checked + .check-box {
-    border-color: GrayText;
-    background: Canvas;
-    color: GrayText;
-  }
-}
-
 .switch {
   position: relative;
   flex: none;
@@ -426,7 +491,8 @@ input:not([type="checkbox"], [type="range"]):disabled,
   outline-offset: 2px;
 }
 
-.selection-item:focus-within {
+.selection-item:focus-within,
+.custom-select-option:focus-visible {
   outline-offset: -2px;
 }
 
@@ -434,23 +500,99 @@ input:not([type="checkbox"], [type="range"]):disabled,
   outline-color: var(--surface);
 }
 
+@media (forced-colors: active) {
+  .custom-select-option.selected {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .custom-select-option.selected:focus-visible {
+    outline-color: HighlightText;
+    outline-offset: -4px;
+  }
+
+  .custom-select-menu[aria-multiselectable="true"] .custom-select-option::before {
+    forced-color-adjust: none;
+    border-color: ButtonText;
+    background: Canvas;
+  }
+
+  .custom-select-menu[aria-multiselectable="true"] .custom-select-option.selected::before {
+    border-color: HighlightText;
+    background: Highlight;
+  }
+
+  .custom-select-menu[aria-multiselectable="true"] .custom-select-option.selected::after {
+    background: HighlightText;
+  }
+
+  .primary-button:enabled {
+    border-width: 2px;
+  }
+
+  button:disabled,
+  .primary-button:disabled,
+  .ghost-button:disabled,
+  .icon-button:disabled,
+  .text-button:disabled,
+  .custom-select-button:disabled,
+  #clearStudioVideo:disabled {
+    color: GrayText;
+    border-color: GrayText;
+    opacity: 1;
+  }
+
+  .content-check input:checked + .check-box {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .content-check input:disabled:checked + .check-box {
+    border-color: GrayText;
+    background: Canvas;
+    color: GrayText;
+  }
+
+  .switch-track {
+    forced-color-adjust: none;
+    border: 1px solid ButtonText;
+    background: Canvas;
+  }
+
+  .switch-track::after {
+    background: ButtonText;
+    box-shadow: none;
+  }
+
+  .switch input:checked + .switch-track {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .switch input:checked + .switch-track::after {
+    background: HighlightText;
+  }
+
+  .switch input:disabled + .switch-track {
+    border-color: GrayText;
+    background: Canvas;
+  }
+
+  .switch input:disabled + .switch-track::after {
+    background: GrayText;
+  }
+
+  .switch input:focus-visible + .switch-track {
+    outline-color: CanvasText;
+  }
+}
+
 @media (max-width: 1100px) {
   .content-choice {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .icon-button {
-    min-height: 32px;
-    padding: 5px 9px;
-    border: 1px solid var(--control-border);
-    border-radius: var(--radius-control);
-    background: var(--surface);
-    font-size: 11px;
-    text-decoration: none;
-  }
-
-  .icon-button:enabled:hover {
-    background: var(--soft);
   }
 }
 

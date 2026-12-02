@@ -47,3 +47,9 @@
   --sidebar-width: 220px;
   --content-gutter: clamp(24px, 6.5vw, 96px);
 }
+
+@media (max-width: 1160px) {
+  :root {
+    --content-gutter: 28px;
+  }
+}

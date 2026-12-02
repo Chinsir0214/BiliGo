@@ -259,7 +259,9 @@
               <div class="studio-file">
                 <button type="button" id="chooseStudioVideo" class="ghost-button settings-button">选择视频</button>
                 <span id="studioVideo">未选择视频（可选）</span>
-                <button type="button" id="clearStudioVideo" class="icon-button" aria-label="移除视频" hidden>移除</button>
+                <button type="button" id="clearStudioVideo" class="icon-button" aria-label="移除视频" title="移除视频" hidden>
+                  <span data-icon="dismiss" aria-hidden="true"></span>
+                </button>
               </div>
               <h2>弹幕样式</h2>
               <div class="studio-sliders">
@@ -275,7 +277,7 @@
             </div>
             <div class="input-card studio-preview">
               <h2>单帧预览</h2>
-              <div class="studio-frame">
+              <div class="studio-frame" data-state="empty">
                 <canvas id="studioCanvas" aria-label="当前样式的弹幕预览" role="img" hidden></canvas>
                 <span id="studioPreviewHint" role="status">选择弹幕 XML 后显示预览</span>
               </div>
@@ -284,30 +286,33 @@
                 <input id="studioTime" type="range" min="0" max="0" value="0" step="0.1" disabled />
               </div>
               <h2>导出</h2>
-              <label>
-                <span data-label>视频格式</span>
-                <select id="studioFormat">
-                  <option value="mp4">MP4（烧录进画面）</option>
-                  <option value="mkv">MKV（封装可开关字幕）</option>
-                </select>
-              </label>
-              <label>
-                <span data-label>弹幕帧率</span>
-                <select id="studioSmoothFps">
-                  <option value="source">源帧率</option>
-                  <option value="60" selected>60fps 流畅弹幕</option>
-                  <option value="120">120fps 流畅弹幕</option>
-                </select>
-              </label>
+              <div class="studio-export-grid">
+                <label>
+                  <span data-label>视频格式</span>
+                  <select id="studioFormat">
+                    <option value="mp4">MP4（烧录进画面）</option>
+                    <option value="mkv">MKV（封装可开关字幕）</option>
+                  </select>
+                </label>
+                <label>
+                  <span data-label>弹幕帧率</span>
+                  <select id="studioSmoothFps">
+                    <option value="source">源帧率</option>
+                    <option value="60" selected>60fps 流畅弹幕</option>
+                    <option value="120">120fps 流畅弹幕</option>
+                  </select>
+                </label>
+              </div>
+              <p id="studioExportHint" hidden></p>
               <div class="studio-actions">
                 <button type="button" id="studioExport" class="ghost-button" disabled>导出字幕（.ass）</button>
                 <button type="button" id="studioRender" class="primary-button" disabled>合成弹幕视频</button>
-                <button type="button" id="studioFolder" class="icon-button" hidden>打开输出目录</button>
+                <button type="button" id="studioFolder" class="ghost-button" hidden>打开输出目录</button>
               </div>
               <div id="studioProgress" class="danmaku-progress" hidden>
                 <label for="studioTrack">正在合成视频</label>
                 <span id="studioPercent" aria-hidden="true"></span>
-                <button type="button" id="studioCancel" class="icon-button">取消合成</button>
+                <button type="button" id="studioCancel" class="ghost-button settings-button">取消合成</button>
                 <progress id="studioTrack" class="progress-track" max="100"></progress>
               </div>
             </div>
@@ -362,9 +367,6 @@
                 <span class="switch-track"></span>
               </label>
             </div>
-            <button type="button" id="resetSettingsBtn" class="ghost-button settings-button reset-settings">
-              <span data-label>恢复默认设置</span>
-            </button>
             <div class="settings-options">
               <div class="settings-section-title">下载选项</div>
               <div class="settings-grid">
@@ -455,6 +457,15 @@
                   </select>
                 </label>
               </div>
+            </div>
+            <div class="setting-row reset-settings">
+              <div>
+                <strong>恢复默认设置</strong>
+                <p>将所有下载、界面与性能选项恢复为默认值</p>
+              </div>
+              <button type="button" id="resetSettingsBtn" class="ghost-button settings-button">
+                <span data-label>恢复默认设置</span>
+              </button>
             </div>
           </div>
         </section>

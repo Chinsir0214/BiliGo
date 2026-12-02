@@ -1,5 +1,27 @@
 # 更新日志 · Changelog
 
+## 1.7.2
+
+### 简体中文
+
+- 弹幕工坊并排显示视频格式和弹幕帧率，预览、导出按钮和合成进度在 1000×700 窗口中也能同时看到。选择 XML 和视频的对话框现在有明确的标题。
+- 仅选择 XML 时，仍可导出 ASS 字幕。视频选项会暂时停用，并提示添加视频后可合成 MP4 或 MKV。选用 MKV 时，工坊会提示可开关的弹幕字幕轨随播放器帧率渲染。
+- 调整弹幕样式或预览时间时，工坊会保留上一帧并显示加载提示，预览失败时会在预览区显示原因。合成期间按钮显示「合成中…」，导出失败有独立的错误样式，成功提示只显示文件名。并行导出 ASS 和视频时，视频合成成功后，「打开输出目录」会指向视频的输出目录。
+- 下拉菜单会按可用空间向上或向下打开，单选菜单用勾号标记已选项，多选菜单用复选框标记。Windows 高对比度主题下，当前导航项、菜单选中项及其键盘焦点、开关和进度条也更易辨认。
+- 任务记录在标题旁标出「完成」「失败」或「已取消」，并在详情中保留失败原因。
+- 下载中心在隐藏字幕语言选项时会用两列排布格式设置，较矮的窗口可在选集列表中看到更多条目。也可以拖动侧栏顶部的 BiliGo 标识移动窗口。
+- 「恢复默认设置」移至设置页底部，并说明会重置下载、界面和性能选项。
+
+### English
+
+- Danmaku Studio puts video format and comment frame rate side by side. The preview, export buttons, and rendering progress are visible together in a 1000×700 window. XML and video file pickers now have distinct titles.
+- You can export ASS subtitles with just an XML file. Video controls stay disabled and prompt you to add a video for MP4 or MKV export. Selecting MKV shows that the switchable danmaku subtitle track renders at the player's frame rate.
+- When you adjust the style or preview time, the studio keeps the last frame visible with a loading indicator. Preview errors appear in the preview area. The render button shows when rendering is in progress, export errors use a distinct style, and successful exports show only the filename. When exporting ASS and video concurrently, the output folder button opens the video's folder once rendering succeeds.
+- Dropdowns open above or below depending on available space. Single-select menus mark the chosen option with a checkmark, and multi-select menus use checkboxes. Windows high-contrast themes make active navigation, selected menu items and their keyboard focus, switches, and progress bars easier to distinguish.
+- Task history displays a Completed, Failed, or Cancelled label next to each title and keeps the reason for a failure in the details.
+- The Download Center uses two columns for format settings when the subtitle language picker is hidden, and the selection list shows more items in shorter windows. Drag the BiliGo brand area at the top of the sidebar to move the window.
+- Restore Defaults now appears at the bottom of Settings and explains that it resets download, interface, and performance options.
+
 ## 1.7.1
 
 ### 简体中文
