@@ -1,5 +1,17 @@
 # 更新日志 · Changelog
 
+## 1.7.3
+
+### 简体中文
+
+- 弹幕工坊的 1080p 基准字号调为 36 px。滚动、置顶和置底弹幕各自分配轨道。默认 50% 显示区域下，滚动弹幕可覆盖整个画面，最多使用 30 条轨道，置顶和置底弹幕各最多使用 15 条。
+- 轨道位置和字号随视频高度缩放。使用相同的显示区域和基准字号时，不同分辨率下的轨道容量一致。
+
+### English
+
+- Danmaku Studio now uses a 36 px base font size at 1080p. Scrolling, top-fixed, and bottom-fixed comments use separate lanes. At the default 50% display area, scrolling comments can use up to 30 lanes across the full frame, and top-fixed and bottom-fixed comments can each use up to 15 lanes.
+- Lane positions and font sizes scale with video height. The same display area and base font size provide the same lane capacity across resolutions.
+
 ## 1.7.2
 
 ### 简体中文

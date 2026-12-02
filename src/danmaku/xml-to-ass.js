@@ -1,4 +1,5 @@
 const XML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const REFERENCE_HEIGHT = 1080;
 
 function decodeEntities(text) {
   return text.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);/g, (entity, name) => {
@@ -85,10 +86,11 @@ function previewPoint(starts, ends) {
 }
 
 function compileDanmaku(xml, {
-  width = 1920, height = 1080, duration = Infinity,
-  displayArea = 0.5, fontSize = 40, opacity = 0.8, scrollDuration = 9
+  width = 1920, height = REFERENCE_HEIGHT, duration = Infinity,
+  displayArea = 0.5, fontSize = 36, opacity = 0.8, scrollDuration = 9
 } = {}) {
-  const baseSize = Math.max(1, Math.round(fontSize * height / 1080));
+  const scale = height / REFERENCE_HEIGHT;
+  const baseSize = Math.max(1, Math.round(fontSize * scale));
   const alpha = Math.round((1 - opacity) * 255).toString(16).toUpperCase().padStart(2, '0');
   const lines = [
     '[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${width}`, `PlayResY: ${height}`,
@@ -98,19 +100,34 @@ function compileDanmaku(xml, {
     `Style: Default,Microsoft YaHei,${baseSize},&H${alpha}FFFFFF,&H${alpha}0000FF,&H${alpha}172024,&H64000000,-1,0,0,0,100,100,0,0,1,2,0,7,0,0,0,1`,
     '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text'
   ];
-  const rowHeight = Math.round(baseSize * 1.25);
-  const margin = Math.min(3, Math.floor(rowHeight / 2));
-  const rowCount = Math.max(0, Math.floor((height * displayArea - margin) / rowHeight));
-  const tracks = { scroll: Array(rowCount).fill(null), top: Array(rowCount).fill(null), bottom: Array(rowCount).fill(null) };
+  // Allocate rows in 1080p units so rounding at the output resolution cannot change capacity.
+  const rowHeight = Math.max(1, fontSize);
+  const fixedRowCount = Math.max(0, Math.floor(REFERENCE_HEIGHT * displayArea / rowHeight));
+  const scrollArea = Math.min(1, displayArea * 2);
+  const scrollRowCount = Math.max(0, Math.floor(REFERENCE_HEIGHT * scrollArea / rowHeight));
+  function marginForRows(count) {
+    const freeHeight = height - Math.round(count * rowHeight * scale);
+    return Math.min(3, Math.floor(Math.min(freeHeight, rowHeight * scale) / 2));
+  }
+  const fixedMargin = marginForRows(fixedRowCount);
+  const scrollMargin = marginForRows(scrollRowCount);
+  const tracks = {
+    scroll: Array(scrollRowCount).fill(null),
+    top: Array(fixedRowCount).fill(null),
+    bottom: Array(fixedRowCount).fill(null)
+  };
   const gap = Math.max(16, Math.round(baseSize * 0.8));
   const starts = [];
   const ends = [];
   const videoEnd = Math.round(duration * 100);
   for (const { start, type, fontSize: sourceSize, rgb, text } of readComments(xml)) {
     if (start >= videoEnd) break;
-    const size = Math.max(1, Math.round(fontSize * height / 1080 * sourceSize / 25));
+    const referenceSize = fontSize * sourceSize / 25;
+    const size = Math.max(1, Math.round(referenceSize * scale));
     const textLines = text.split(/\r\n|\r|\n/);
-    const span = Math.ceil(Math.round(size * 1.25) * textLines.length / rowHeight);
+    const span = Math.ceil(sourceSize * textLines.length / 25);
+    const textHeight = size * textLines.length;
+    if (textHeight > height) continue;
     const scrolling = type <= 3;
     const rows = scrolling ? tracks.scroll : type === 4 ? tracks.bottom : tracks.top;
     const lifetime = scrolling ? Math.round(scrollDuration * 100) : 400;
@@ -123,13 +140,14 @@ function compileDanmaku(xml, {
         && start >= previous.end - (width - gap) / speed;
     }
     let row = 0;
-    while (row + span <= rowCount && !rows.slice(row, row + span).every(fits)) row++;
-    if (row + span > rowCount) continue;
+    while (row + span <= rows.length && !rows.slice(row, row + span).every(fits)) row++;
+    if (row + span > rows.length) continue;
     const end = Math.min(start + lifetime, videoEnd);
     rows.fill({ start, end: start + lifetime, extent, speed }, row, row + span);
     starts.push(start);
     ends.push(end);
-    const inset = row * rowHeight + margin;
+    const margin = scrolling ? scrollMargin : fixedMargin;
+    const inset = Math.min(Math.round(row * rowHeight * scale) + margin, height - textHeight);
     let placement;
     if (scrolling) {
       const timing = end < start + lifetime ? `,0,${lifetime * 10}` : '';
