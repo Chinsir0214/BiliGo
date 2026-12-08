@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { PassThrough } = require('node:stream');
+const { PassThrough, Writable } = require('node:stream');
 const { createDanmakuService } = require('../src/services/danmaku-service');
 const { createTaskWorkspace } = require('../src/download/file-workspace');
 const { xmlToAss } = require('../src/danmaku/xml-to-ass');
@@ -18,12 +18,12 @@ const metadata = [
   '    title           : Duration: 00:00:01.00', ''
 ].join('\n');
 
-function setup(t, { ext = 'mp4', probe = metadata, render } = {}) {
+function setup(t, { ext = 'mp4', probe = metadata, render, xmlText = sourceXml, createBasRenderer, rawWrite } = {}) {
   const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'biligo-danmaku-test-'));
   t.after(() => fs.rmSync(outputDir, { recursive: true, force: true }));
   const xml = path.join(outputDir, '弹幕.xml');
   const video = path.join(outputDir, `片 段 [1]'.${ext}`);
-  fs.writeFileSync(xml, sourceXml);
+  fs.writeFileSync(xml, xmlText);
   fs.writeFileSync(video, 'original video');
   const request = { xml, video, outputDir, style };
   const calls = [];
@@ -34,26 +34,36 @@ function setup(t, { ext = 'mp4', probe = metadata, render } = {}) {
     child.stderr = new PassThrough();
     const call = { args, ...options, child };
     calls.push(call);
-    setImmediate(() => {
+    function complete() {
       if (args.at(-1) === video) {
         child.stderr.end(probe);
         child.emit('close', 1);
         return;
       }
       call.ass = fs.readFileSync(path.join(options.cwd, 'danmaku.ass'), 'utf8');
+      if (args.includes('bas.png')) call.png = fs.readFileSync(path.join(options.cwd, 'bas.png'));
       fs.writeFileSync(path.resolve(options.cwd, args.at(-1)), 'encoded copy');
       if (render) return render(call);
       child.stderr.end('frame=4 time=00:00:04.00\rframe=5 time=00:00:05.00\r');
       child.emit('close', 0);
-    });
+    }
+    if (args.includes('pipe:0')) {
+      call.frames = [];
+      child.stdin = new Writable({ highWaterMark: 1, write(bytes, _, done) {
+        call.frames.push(bytes);
+        if (rawWrite) rawWrite(call, done);
+        else setImmediate(done);
+      } });
+      child.stdin.once('finish', () => setImmediate(complete));
+    } else setImmediate(complete);
     return child;
   }
   const makeWorkspace = t.mock.fn(createTaskWorkspace);
-  const stopProcess = t.mock.fn(child => { child.stderr.end(); child.emit('close', null); });
+  const stopProcess = t.mock.fn(child => { child?.stderr.end(); child?.emit('close', null); });
   const service = createDanmakuService({
     resolveTool: name => { assert.equal(name, 'ffmpeg'); return 'our-ffmpeg'; },
     send: (channel, payload) => { assert.equal(channel, 'danmaku:progress'); progress.push(payload); },
-    makeWorkspace, spawnProcess, stopProcess
+    makeWorkspace, spawnProcess, stopProcess, createBasRenderer
   });
   return { ...service, outputDir, xml, video, request, calls, makeWorkspace, stopProcess, progress };
 }
@@ -79,6 +89,26 @@ test('exports ASS with the selected style, dimensions and duration of a paired v
   assert.deepEqual(h.calls[0].args, ['-nostdin', '-hide_banner', '-i', h.video]);
   assert.equal(fs.readFileSync(outputPath, 'utf8'), xmlToAss(sourceXml, { ...style, width: 1280, height: 720, duration: 3 }));
 });
+
+for (const [pixel, matrix] of [
+  ['yuv420p(tv, bt709, progressive)', 'TV.709'],
+  ['yuv420p(tv, smpte170m)', 'TV.601'],
+  ['yuvj420p(pc, smpte170m)', 'PC.601'],
+  ['yuvj420p(bt470bg)', 'PC.601'],
+  ['yuv444p(pc, smpte240m)', 'PC.240M'],
+  ['yuv420p(fcc)', 'TV.FCC'],
+  ['yuv420p10le(tv, bt2020nc/bt2020/smpte2084)', 'TV.709'],
+  ['yuv420p10le(tv, bt2020c/bt2020/smpte2084)', 'TV.709'],
+  ['yuv420p(tv, unknown/bt709/bt709, progressive)', undefined]
+]) {
+  test(`uses the video matrix from ${pixel} in ASS`, async t => {
+    const cover = '  Stream #0:2: Video: mjpeg, yuvj420p(pc, bt709), 100x100 (attached pic)\n';
+    const h = setup(t, { probe: cover + metadata.replace('yuv420p', pixel) });
+    await h.preview(h.request);
+    const header = h.calls[1].ass.match(/^YCbCr Matrix: (.+)$/m);
+    assert.equal(header?.[1], matrix);
+  });
+}
 
 for (const [format, ext, smoothFps] of [['mp4', 'mp4'], ['mp4', 'mov'], ['mp4', 'webm'], ['mkv', 'mkv', 120]]) {
   test(`renders ${ext} into a separate ${format} with the requested streams and codecs`, async t => {
@@ -152,6 +182,8 @@ test('reports indeterminate progress when the stream duration is unavailable', a
 test('reports an unreadable video instead of publishing a subtitle with the wrong resolution', async t => {
   const h = setup(t, { probe: 'Invalid data found when processing input\n' });
   await assert.rejects(h.exportAss(h.request), /Invalid data/);
+  await assert.rejects(h.exportAss(h.request), /Invalid data/);
+  assert.equal(h.calls.length, 2);
   assert.equal(h.makeWorkspace.mock.callCount(), 0);
 });
 
@@ -208,6 +240,46 @@ test('uses decimal seconds for seeking and subtitle timing at sub-microsecond pr
   assert.equal(frame.args[frame.args.indexOf('-vf') + 1], 'setpts=PTS+0.000000/TB,ass=danmaku.ass');
 });
 
+test('reuses the probe and compiled subtitle across seeks, with a fresh directory for each frame', async t => {
+  const h = setup(t);
+  const reads = t.mock.method(fs.promises, 'readFile');
+  await h.preview(h.request);
+  await h.preview({ ...h.request, time: 3, style: { ...style } });
+  const [probe, first, second] = h.calls;
+  assert.equal(h.calls.length, 3);
+  assert.equal(probe.args.at(-1), h.video);
+  assert.equal(reads.mock.calls.filter(call => call.arguments[0] === h.xml).length, 1);
+  assert.equal(first.ass, second.ass);
+  assert.notEqual(first.cwd, second.cwd);
+  for (const frame of [first, second]) {
+    assert.match(path.basename(frame.cwd), /^biligo-dm-/);
+    assert.equal(fs.existsSync(frame.cwd), false);
+  }
+});
+
+test('invalidates the compilation on XML and style changes and both caches on video changes', async t => {
+  const h = setup(t);
+  const reads = t.mock.method(fs.promises, 'readFile');
+  await h.preview(h.request);
+  const updatedXml = sourceXml.replace('测试弹幕', '更新弹幕');
+  fs.writeFileSync(h.xml, updatedXml);
+  fs.utimesSync(h.xml, 1, 1);
+  await h.preview(h.request);
+  assert.ok(h.calls.at(-1).ass.includes('更新弹幕'));
+  const restyled = { ...h.request, style: { ...style, fontSize: 45 } };
+  await h.preview(restyled);
+  assert.match(h.calls.at(-1).ass, /Style: Default,Microsoft YaHei,30,/);
+  assert.equal(h.calls.filter(call => call.args.at(-1) === h.video).length, 1);
+
+  fs.utimesSync(h.video, 2, 2);
+  await h.preview(restyled);
+  fs.appendFileSync(h.video, 'x');
+  fs.utimesSync(h.video, 2, 2);
+  await h.preview(restyled);
+  assert.equal(h.calls.filter(call => call.args.at(-1) === h.video).length, 3);
+  assert.equal(reads.mock.calls.filter(call => call.arguments[0] === h.xml).length, 5);
+});
+
 test('the end of the timeline still seeks the last frame of a 35-frame 24000/1001 fps video', async t => {
   const h = setup(t, { probe: metadata.replace('00:00:10.00', '00:00:01.46').replace('25 fps', '23.98 fps') });
   const { time } = await h.preview({ ...h.request, time: 1.46 });
@@ -247,4 +319,164 @@ test('superseding a preview stops only its process and both previews clean up th
   renderCall.child.stderr.end();
   renderCall.child.emit('close', 0);
   await render;
+});
+
+const basEntry = (time, id, seconds) => '<d p="' + time + ',9">def text ' + id + ' { content = "' + id + '" duration = ' + seconds + 's }</d>';
+const smallProbe = metadata.replace('1280x720', '16x8').replace('25 fps', '4 fps');
+
+function fakeCanvas(t) {
+  const renderer = {
+    renderPng: t.mock.fn(async () => Buffer.from('test PNG')),
+    renderRgba: t.mock.fn(async (list, width, height) => Buffer.alloc(width * height * 4, list[0].id.charCodeAt(0))),
+    destroy: t.mock.fn()
+  };
+  return { ...renderer, createBasRenderer: t.mock.fn(() => renderer) };
+}
+
+test('keeps the native preview and MP4 filter without creating a renderer for ordinary XML', async t => {
+  const canvas = fakeCanvas(t);
+  const h = setup(t, { createBasRenderer: canvas.createBasRenderer });
+  assert.equal((await h.preview({ ...h.request, time: 2 })).hasBas, false);
+  await h.renderVideo({ ...h.request, format: 'mp4' });
+  const [, preview, mp4] = h.calls;
+  assert.equal(preview.args[preview.args.indexOf('-vf') + 1], 'setpts=PTS+2.000000/TB,ass=danmaku.ass');
+  assert.equal(mp4.args[mp4.args.indexOf('-vf') + 1], 'ass=danmaku.ass');
+  assert.ok([preview, mp4].every(call => !call.args.includes('-filter_complex') && call.stdio[0] === 'ignore'));
+  await h.shutdown();
+  assert.equal(canvas.createBasRenderer.mock.callCount(), 0);
+});
+
+test('previews pure BAS at its first window midpoint and uses the original seek filter during gaps', async t => {
+  const canvas = fakeCanvas(t);
+  const h = setup(t, { xmlText: '<i>' + basEntry(1, 'caption', 2) + '</i>', createBasRenderer: canvas.createBasRenderer });
+  const request = { ...h.request, video: undefined };
+  const gap = await h.preview({ ...request, time: 0.5 });
+  assert.equal(gap.hasBas, true);
+  assert.equal(canvas.renderPng.mock.callCount(), 0);
+  assert.equal(h.calls[0].args[h.calls[0].args.indexOf('-vf') + 1], 'setpts=PTS+0.500000/TB,ass=danmaku.ass');
+  const active = await h.preview(request);
+  assert.deepEqual([active.hasBas, active.time, active.duration], [true, 2, 3]);
+  assert.equal(canvas.renderPng.mock.callCount(), 1);
+  const [list, width, height, signal] = canvas.renderPng.mock.calls[0].arguments;
+  assert.deepEqual([list[0].content, width, height, signal.aborted], ['caption', 1920, 1080, false]);
+  const frame = h.calls[1];
+  assert.equal(frame.args[frame.args.indexOf('bas.png') - 1], '-i');
+  assert.deepEqual(frame.png, Buffer.from('test PNG'));
+  assert.match(frame.args[frame.args.indexOf('-filter_complex') + 1], /\[0:V:0\]setpts=PTS\+2\.000000\/TB,ass=danmaku\.ass\[v\];\[v\]\[1:v\]overlay=0:0:alpha=straight\[out\]/);
+  assert.equal(frame.args[frame.args.indexOf('-map') + 1], '[out]');
+  assert.ok(h.calls.every(call => !fs.existsSync(call.cwd)));
+});
+
+test('encodes only the sparse BAS windows and reuses static and transparent RGBA frames', async t => {
+  const canvas = fakeCanvas(t);
+  const xmlText = '<i>' + basEntry(1, 'a', 0.5) + basEntry(2, 'b', 0.5) + basEntry(5, 'c', 0.5) + '</i>';
+  const h = setup(t, { xmlText, probe: smallProbe, createBasRenderer: canvas.createBasRenderer });
+  const { outputPath } = await h.renderVideo({ ...h.request, format: 'mp4' });
+  assert.ok(fs.existsSync(outputPath));
+  const [, first, second, final] = h.calls;
+  assert.equal(h.calls.length, 4);
+  for (const [i, call] of [first, second].entries()) {
+    assert.equal(path.basename(call.args.at(-1)), 'bas_' + i + '.mkv');
+    assert.deepEqual(call.stdio, ['pipe', 'ignore', 'pipe']);
+    assert.ok(!call.args.includes('-nostdin'));
+    for (const [key, value] of [['-f', 'rawvideo'], ['-r', '4'], ['-s', '16x8'], ['-i', 'pipe:0'], ['-c:v', 'png']]) {
+      assert.equal(call.args[call.args.indexOf(key) + 1], value);
+    }
+    assert.deepEqual(call.args.filter((_, n) => call.args[n - 1] === '-pix_fmt'), ['rgba', 'rgba']);
+    assert.ok(call.frames.every(frame => frame.length === 16 * 8 * 4));
+    assert.equal(fs.existsSync(call.cwd), false);
+  }
+  assert.deepEqual(first.frames.map(frame => frame[0]), [97, 97, 0, 0, 98, 98]);
+  assert.deepEqual(second.frames.map(frame => frame[0]), [99, 99]);
+  assert.deepEqual(canvas.renderRgba.mock.calls.map(call => call.arguments[0][0].id), ['a', 'b', 'c']);
+  assert.deepEqual(final.args.filter((_, i) => final.args[i - 1] === '-itsoffset'), ['1.000000', '5.000000']);
+  assert.deepEqual(final.args.filter((_, i) => final.args[i - 1] === '-i'), [h.video, 'bas_0.mkv', 'bas_1.mkv']);
+  assert.deepEqual(final.args.filter((_, i) => final.args[i - 1] === '-map'), ['[v2]', '0:a?']);
+  const graph = final.args[final.args.indexOf('-filter_complex') + 1];
+  assert.ok(graph.includes('[0:V:0]ass=danmaku.ass[v0]'));
+  for (const [i, start, end] of [[0, '1.000000', '2.500000'], [1, '5.000000', '5.500000']]) {
+    assert.ok(graph.includes('[v' + i + '][' + (i + 1) + ":v]overlay=0:0:eof_action=pass:shortest=0:alpha=straight:enable='between(t," +
+      start + ',' + end + ")'[v" + (i + 1) + ']'));
+  }
+  assert.equal(fs.existsSync(final.cwd), false);
+  assert.equal(fs.existsSync(path.join(h.outputDir, '.biligo-staging')), false);
+});
+
+test('keeps BAS MKV export on the original stream-copy route', async t => {
+  const canvas = fakeCanvas(t);
+  const h = setup(t, { xmlText: '<i>' + basEntry(1, 'caption', 2) + '</i>', createBasRenderer: canvas.createBasRenderer });
+  await h.renderVideo({ ...h.request, format: 'mkv' });
+  const [, final] = h.calls;
+  assert.equal(h.calls.length, 2);
+  assert.deepEqual(final.args.slice(final.args.indexOf('-i'), -1),
+    ['-i', h.video, '-i', 'danmaku.ass', '-map', '0:v', '-map', '0:a?', '-map', '1:0', '-c', 'copy', '-disposition:s:0', 'default']);
+  assert.equal(canvas.renderRgba.mock.callCount(), 0);
+});
+
+for (const reason of ['cancel', 'encoder failure', 'shutdown']) {
+  test(reason + ' releases a backpressured raw frame pump and cleans both workspaces', async t => {
+    const canvas = fakeCanvas(t);
+    const blocked = Promise.withResolvers();
+    const h = setup(t, { xmlText: '<i>' + basEntry(1, 'a', 2) + '</i>', probe: smallProbe,
+      createBasRenderer: canvas.createBasRenderer, rawWrite(call) { blocked.resolve(call); }
+    });
+    const work = h.renderVideo({ ...h.request, format: 'mp4' });
+    const rejection = assert.rejects(work, reason === 'encoder failure' ? /broken encoder/ : /取消/);
+    const call = await blocked.promise;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(call.child.stdin.writableLength, 16 * 8 * 4);
+    if (reason === 'cancel') assert.equal(await h.cancel(), true);
+    else if (reason === 'shutdown') await h.shutdown();
+    else { call.child.stderr.end('broken encoder\n'); call.child.emit('close', 1); }
+    await rejection;
+    assert.ok(call.child.stdin.destroyed);
+    assert.equal(h.calls.length, 2);
+    assert.equal(fs.existsSync(call.cwd), false);
+    assert.equal(fs.existsSync(path.join(h.outputDir, '.biligo-staging')), false);
+    if (reason !== 'shutdown') await h.shutdown();
+    assert.equal(canvas.destroy.mock.callCount(), 1);
+  });
+}
+
+test('keeps native 120 fps for BAS window pre-encode and avoids fps=60 upsample when smoothFps is 60', async t => {
+  const canvas = fakeCanvas(t);
+  const h = setup(t, {
+    xmlText: '<i>' + basEntry(1, 'a', 0.1) + '</i>',
+    probe: smallProbe.replace('4 fps', '120 fps'),
+    createBasRenderer: canvas.createBasRenderer
+  });
+  await h.renderVideo({ ...h.request, format: 'mp4', smoothFps: 60 });
+  const [, basCall, final] = h.calls;
+  assert.equal(h.calls.length, 3);
+  assert.equal(basCall.args[basCall.args.indexOf('-r') + 1], '120');
+  const graph = final.args[final.args.indexOf('-filter_complex') + 1];
+  assert.ok(graph.includes('[0:V:0]ass=danmaku.ass[v0]'));
+  assert.ok(!graph.includes('fps=60'));
+});
+
+test('clamps BAS window pre-encode rate to 120 when video has no fps and 1000 tbr', async t => {
+  const canvas = fakeCanvas(t);
+  const h = setup(t, {
+    xmlText: '<i>' + basEntry(1, 'a', 0.1) + '</i>',
+    probe: smallProbe.replace('4 fps', '1000 tbr'),
+    createBasRenderer: canvas.createBasRenderer
+  });
+  await h.renderVideo({ ...h.request, format: 'mp4' });
+  const [, basCall] = h.calls;
+  assert.equal(h.calls.length, 3);
+  assert.equal(basCall.args[basCall.args.indexOf('-r') + 1], '120');
+});
+
+test('extends XML-only preview duration to bas.maxEndSec while preserving ordinary danmaku previewTime', async t => {
+  const canvas = fakeCanvas(t);
+  const ordinaryHost = setup(t, { xmlText: sourceXml });
+  const ordinary = await ordinaryHost.preview({ ...ordinaryHost.request, video: undefined });
+  const mixedXml = sourceXml.replace('</i>', basEntry(10, 'late', 2) + '</i>');
+  const h = setup(t, { xmlText: mixedXml, createBasRenderer: canvas.createBasRenderer });
+  const mixed = await h.preview({ ...h.request, video: undefined });
+  assert.equal(ordinary.duration, 7);
+  assert.equal(mixed.hasBas, true);
+  assert.equal(mixed.duration, 12);
+  assert.equal(mixed.time, ordinary.time);
+  assert.equal(canvas.renderPng.mock.callCount(), 0);
 });

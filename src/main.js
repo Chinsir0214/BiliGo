@@ -20,6 +20,7 @@ function createAppRuntime(overrides = {}) {
     createLocalDataReader = require('./local-data').createLocalDataReader,
     createDownloadService = require('./services/download-service').createDownloadService,
     createDanmakuService = require('./services/danmaku-service').createDanmakuService,
+    createBasRenderer = require('./danmaku/bas-renderer').createBasRenderer,
     createUpdateChecker = require('./update').createUpdateChecker,
     registerHandlers = require('./ipc/register-handlers').registerHandlers,
     resolveTool = require('./tools').resolveTool,
@@ -91,9 +92,15 @@ function createAppRuntime(overrides = {}) {
       queueStore: createQueueStore(path.join(dataDir, 'queue.json')),
       makeWorkspace: createTaskWorkspace
     });
-    const danmaku = createDanmakuService({
-      send, resolveTool, makeWorkspace: createTaskWorkspace
+    const makeDanmaku = () => createDanmakuService({
+      send, resolveTool, makeWorkspace: createTaskWorkspace,
+      createBasRenderer: () => createBasRenderer({ BrowserWindow, session, ipcMain })
     });
+    const danmaku = makeDanmaku();
+    let studioClosing;
+    function closeStudio() {
+      return studioClosing ??= (async () => danmaku.shutdown())();
+    }
     const checkForUpdates = createUpdateChecker({
       getCurrentVersion: () => app.getVersion(),
       checkForUpdates: () => {
@@ -126,6 +133,7 @@ function createAppRuntime(overrides = {}) {
       win.on('closed', () => {
         win = null;
         rendererReady = false;
+        closeStudio().catch(() => {});
       });
       win.setMenuBarVisibility(false);
       win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -177,7 +185,7 @@ function createAppRuntime(overrides = {}) {
       const shutdowns = [
         () => resourceParser.shutdown(),
         () => danmakuDownloader.shutdown(),
-        () => danmaku.shutdown(),
+        closeStudio,
         () => authSession.shutdown(),
         () => downloads.shutdown()
       ];
@@ -226,7 +234,14 @@ function createAppRuntime(overrides = {}) {
       callback({ requestHeaders: headers });
     });
     app.on('activate', () => {
-      if (!quitting && !win) createWindow();
+      if (!quitting && !win) {
+        // macOS can reopen the studio after the previous window and its render jobs closed.
+        if (studioClosing) {
+          Object.assign(danmaku, makeDanmaku());
+          studioClosing = undefined;
+        }
+        createWindow();
+      }
     });
     createWindow();
   }

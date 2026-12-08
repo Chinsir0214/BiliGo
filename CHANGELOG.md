@@ -1,5 +1,19 @@
 # 更新日志 · Changelog
 
+## 1.8.0
+
+### 简体中文
+
+- 弹幕下载改用 WBI 签名的 `web/view` 与分段 `seg.so` Protobuf 接口获取完整弹幕，并在需要时自动回退至 `list.so` XML。各分段在合并时会自动去重和排序，同时拉取白名单内的 `specialDms` 扩展包（Mode 9 BAS），并过滤旧版 Mode 8 代码弹幕。
+- 新增高级弹幕渲染：Mode 6 逆向滚动弹幕使用独立轨道，Mode 7 弹幕支持定位、旋转、透明度渐变、缓动与 SVG 路径转换；Mode 9 BAS 弹幕通过独立的 Electron Canvas2D 渲染器与 FFmpeg 稀疏活动窗口合成来支持 MP4 烧录和单帧预览，MKV 则保留无损流复制并提示格式差异。
+- 无需 `ffprobe` 即可解析视频色彩矩阵（`YCbCr Matrix`，如 `TV.709`），拖动预览时间轴时会缓存视频探测和 ASS/BAS 编译结果，并将打包的 Electron 语言包精简为 `zh-CN` 和 `en-US` 以减小安装包与解压体积。
+
+### English
+
+- Switched Bilibili danmaku download to WBI-signed `web/view` and segmented `seg.so` Protobuf fetching with automatic `list.so` XML fallback. Segments are deduplicated and sorted, whitelisted `specialDms` packages (Mode 9 BAS) are fetched, and legacy Mode 8 code comments are filtered out.
+- Added advanced danmaku rendering: reverse-scrolling comments (Mode 6) use dedicated lanes, and Mode 7 comments support positioning, rotation, alpha fades, easing, and SVG paths. Mode 9 BAS comments render in MP4 burn-in and single-frame previews via an isolated Electron Canvas2D renderer with sparse active-window FFmpeg compositing, while MKV keeps lossless stream-copy with a format hint.
+- Parsed video color matrices (`YCbCr Matrix`, such as `TV.709`) without `ffprobe`, cached video probe data and ASS/BAS compilation across preview scrubs, and pruned Electron locale packs to `zh-CN` and `en-US` to reduce installer and unpacked package size.
+
 ## 1.7.3
 
 ### 简体中文

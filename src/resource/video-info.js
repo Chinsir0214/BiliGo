@@ -50,7 +50,7 @@ function validCid(cid) {
 }
 
 function videoPages(data) {
-  if (!data.pages?.length) return [{ number: 1, cid: validCid(data.cid) }];
+  if (!data.pages?.length) return [{ number: 1, cid: validCid(data.cid), duration: data.duration }];
   const seen = new Set();
   return data.pages.map((page, index) => {
     if (!page || typeof page !== 'object') throw new Error('视频分 P 信息无效');

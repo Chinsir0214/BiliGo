@@ -405,12 +405,24 @@ async function runBrowserProbes() {
     await settle();
     const localVideo = !trigger.disabled && $('#studioVideo').title === 'local/test.webm' && !$('#studioFormat').disabled && !smoothFps.disabled
       && !format.closest('label').classList.contains('is-disabled') && !fpsMenu.closest('label').classList.contains('is-disabled') && exportHint.hidden;
+    await waitFor(() => previews.length === 5, 'local video preview missing');
+    previews[4].resolve({ ...frame, hasBas: true });
+    await waitFor(() => frameBox.dataset.state === 'ready', 'bas preview missing', () => fetch('/probe.js', { method: 'HEAD', cache: 'no-store' }));
+    format.querySelector('.custom-select-button').click();
+    format.querySelector('[data-value=mkv]').click();
+    const basMkvHint = !exportHint.hidden
+      && exportHint.textContent === 'MKV 封装可开关字幕轨，随播放器帧率渲染。检测到 BAS 高级弹幕，保留动态特效请使用 MP4 合成。';
+    $('#clearStudioVideo').click();
+    await waitFor(() => previews.length === 6, 'cleared video preview missing');
+    previews[5].resolve({ ...frame, hasBas: true });
+    await waitFor(() => frameBox.dataset.state === 'ready', 'cleared video frame missing', () => fetch('/probe.js', { method: 'HEAD', cache: 'no-store' }));
+    const basClearedHint = !exportHint.hidden && exportHint.textContent === '选择视频后可合成 MP4 / MKV';
     return { jumped, staleHistoryIgnored, autoTime, loadingPreview, emptyPreview, previewFailed, timelineReady, layoutFits,
       viewport, compactFits, fieldsSideBySide, actionsReachable, debounced, staleIgnored,
       smoothDefault, fpsOptionsVisible, compactDirectionFits, desktopMenuBelow, keyboardOption, smoothDisabled, smoothRestored,
       rates: { mkvRate, highRate, sourceRate, normalRate },
       started, advanced, cancelled, saved, failed, oldFolderHidden, videoFolderPreserved, folderHiddenDuringRender, folderCleared,
-      originalJobNamed, oldOutputIgnored, xmlOnly, assBusy, style, assFailed, assSaved, localVideo };
+      originalJobNamed, oldOutputIgnored, xmlOnly, assBusy, style, assFailed, assSaved, localVideo, basMkvHint, basClearedHint };
   }
   try {
     await import('/renderer/main.mjs');
@@ -591,7 +603,8 @@ test('renderer DOM supports controls, dialogs, and download feedback', async t =
       debounced: true, staleIgnored: true, started: true, advanced: true, cancelled: true, saved: true, failed: true,
       oldFolderHidden: true, videoFolderPreserved: true, folderHiddenDuringRender: true, folderCleared: true,
       originalJobNamed: true, oldOutputIgnored: true, xmlOnly: true, assBusy: true, assFailed: true,
-      style: { displayArea: 0.5, fontSize: 48, opacity: 0.8, scrollDuration: 9 }, assSaved: true, localVideo: true
+      style: { displayArea: 0.5, fontSize: 48, opacity: 0.8, scrollDuration: 9 }, assSaved: true, localVideo: true,
+      basMkvHint: true, basClearedHint: true
     });
   } finally {
     await new Promise(done => server.close(done));

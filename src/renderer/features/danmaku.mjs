@@ -16,6 +16,7 @@ export function createDanmaku(ctx) {
   const styleFields = ['displayArea', 'fontSize', 'opacity', 'scrollDuration'];
   let records = [];
   let source = { xml: undefined, video: undefined };
+  let hasBas = false;
   let time;
   let timer;
   let previewVersion = 0;
@@ -43,6 +44,7 @@ export function createDanmaku(ctx) {
     smoothFps.customControl.setDisabled(!source.video || mkv);
     exportHint.textContent = !source.video ? '选择视频后可合成 MP4 / MKV'
       : mkv ? 'MKV 封装可开关字幕轨，随播放器帧率渲染' : '';
+    if (source.video && hasBas && mkv) exportHint.textContent += '。检测到 BAS 高级弹幕，保留动态特效请使用 MP4 合成。';
     exportHint.hidden = !exportHint.textContent;
   }
 
@@ -57,6 +59,8 @@ export function createDanmaku(ctx) {
       if (version !== previewVersion) return;
       const bitmap = await createImageBitmap(new Blob([frame.bytes], { type: 'image/jpeg' }));
       if (version === previewVersion) {
+        hasBas = frame.hasBas === true;
+        syncFormatControls();
         canvas.width = bitmap.width;
         canvas.height = bitmap.height;
         canvas.getContext('2d').drawImage(bitmap, 0, 0);
@@ -90,6 +94,7 @@ export function createDanmaku(ctx) {
 
   function setSource(xml, video) {
     source = { xml, video };
+    hasBas = false;
     outputDir = undefined;
     outputFolderRequest = undefined;
     $('#studioFolder').hidden = true;

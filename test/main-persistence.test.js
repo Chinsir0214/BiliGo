@@ -3,8 +3,10 @@ const test = require('node:test');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { EventEmitter } = require('node:events');
+const { EventEmitter, once } = require('node:events');
+const { pathToFileURL } = require('node:url');
 const { createAppRuntime } = require('../src/main');
+const { createBasRenderer } = require('../src/danmaku/bas-renderer');
 const { createAuthSession } = require('../src/auth/session');
 const { createLocalDataReader } = require('../src/local-data');
 const { createQueueStore } = require('../src/download/queue-store');
@@ -108,6 +110,8 @@ function mainFixture(t, { settings = '{}', history = '[]', overrides = {} } = {}
     saved, downloadDir, shell, dialog, put, read, remove, readErrors, reads, writes, queueWrites, sent,
     start: runtime.start,
     load: () => contents.emit('did-finish-load'),
+    closeMainWindow: () => runtime.getWindow().emit('closed'),
+    activate: () => app.emit('activate'),
     invoke: (channel, ...args) => handlers.get(channel)({ sender: contents }, ...args),
     quit: app.quit, exited: exit.promise, closeWindows: () => app.emit('window-all-closed'),
     get completedQuits() { return completedQuits; }
@@ -227,6 +231,139 @@ test('quit before the first window loads leaves saved downloads for the next lau
   await fixture.exited;
   assert.deepEqual(fixture.reads, []);
   assert.deepEqual(fixture.queueWrites, []);
+});
+
+test('closes the studio with the main window and provides a fresh studio when it reopens', async t => {
+  const closes = [];
+  const makeCanvas = t.mock.fn();
+  const fixture = mainFixture(t, { overrides: {
+    createBasRenderer: makeCanvas,
+    createDanmakuService({ createBasRenderer: factory }) {
+      assert.equal(typeof factory, 'function');
+      const shutdown = t.mock.fn(async () => {});
+      closes.push(shutdown);
+      return { shutdown };
+    }
+  } });
+  await fixture.start();
+  fixture.closeMainWindow();
+  assert.equal(closes[0].mock.callCount(), 1);
+  assert.equal(fixture.completedQuits, 0);
+  fixture.activate();
+  assert.equal(closes.length, 2);
+  fixture.quit();
+  await fixture.exited;
+  assert.equal(closes[1].mock.callCount(), 1);
+  assert.equal(makeCanvas.mock.callCount(), 0);
+});
+
+function hiddenCanvas(t, idleMs = 30000) {
+  const ipcMain = new EventEmitter();
+  const frames = new EventEmitter();
+  const windows = [];
+  const sent = [];
+  const webRequest = { onBeforeRequest(listener) { this.listener = listener; } };
+  const session = { fromPartition(partition) {
+    assert.equal(partition, 'bas-renderer');
+    return { webRequest };
+  } };
+  function BrowserWindow(options) {
+    const win = new EventEmitter();
+    win.options = options;
+    win.webContents = new EventEmitter();
+    win.webContents.setWindowOpenHandler = listener => { win.open = listener; };
+    win.webContents.send = (channel, payload) => {
+      assert.equal(channel, 'bas:render');
+      sent.push(payload);
+      frames.emit('frame', win, payload);
+    };
+    win.loadFile = async file => { win.file = file; };
+    win.isDestroyed = () => Boolean(win.dead);
+    win.destroy = () => {
+      assert.ok(!win.dead);
+      win.dead = true;
+      win.emit('closed');
+    };
+    windows.push(win);
+    return win;
+  }
+  const renderer = createBasRenderer({ BrowserWindow, session, ipcMain, idleMs });
+  t.after(() => renderer.destroy());
+  return { ...renderer, windows, sent, ipcMain, webRequest,
+    next: () => once(frames, 'frame'),
+    reply: (sender, id, bytes) => ipcMain.emit('bas:result', { sender }, { id, bytes })
+  };
+}
+
+test('isolates the hidden canvas and accepts each frame only from its own webContents', async t => {
+  const h = hiddenCanvas(t);
+  assert.equal(h.windows.length, 0);
+  const firstSent = h.next();
+  const png = h.renderPng([], 2, 1);
+  const rgba = h.renderRgba([], 2, 1);
+  const [win, first] = await firstSent;
+  const prefs = win.options.webPreferences;
+  assert.deepEqual([win.options.show, win.options.width, win.options.height], [false, 1, 1]);
+  assert.deepEqual([prefs.partition, prefs.sandbox, prefs.contextIsolation, prefs.nodeIntegration, prefs.backgroundThrottling],
+    ['bas-renderer', true, true, false, false]);
+  assert.equal(path.basename(prefs.preload), 'bas-canvas-preload.js');
+  assert.equal(path.basename(win.file), 'bas-canvas.html');
+  const blocked = async url => (await new Promise(resolve => h.webRequest.listener({ url }, resolve))).cancel;
+  assert.equal(await blocked(pathToFileURL(win.file).href), false);
+  assert.equal(await blocked(pathToFileURL(path.join(path.dirname(win.file), 'bas-canvas-renderer.js')).href), false);
+  assert.equal(await blocked(pathToFileURL(path.join(path.dirname(win.file), '..', 'index.html')).href), true);
+  assert.equal(await blocked('https://example.invalid/canvas.js'), true);
+  const preventDefault = t.mock.fn();
+  win.webContents.emit('will-navigate', { preventDefault }, 'https://example.invalid/');
+  assert.equal(preventDefault.mock.callCount(), 1);
+  assert.deepEqual(win.open({ url: 'https://example.invalid/' }), { action: 'deny' });
+  assert.equal(first.format, 'png');
+  h.reply(new EventEmitter(), first.id, Buffer.from('foreign'));
+  h.reply(win.webContents, first.id + 1, Buffer.from('wrong frame'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.sent.length, 1);
+  const secondSent = h.next();
+  h.reply(win.webContents, first.id, Buffer.from('PNG'));
+  assert.deepEqual(await png, Buffer.from('PNG'));
+  const [sameWin, second] = await secondSent;
+  assert.equal(sameWin, win);
+  assert.deepEqual([second.width, second.height, second.format], [2, 1, 'rgba']);
+  h.reply(win.webContents, second.id, Buffer.alloc(8, 127));
+  assert.deepEqual(await rgba, Buffer.alloc(8, 127));
+});
+
+test('cancels queued or active frames and releases BAS windows and IPC listeners on every exit', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = hiddenCanvas(t, 100);
+  const firstSent = h.next();
+  const first = h.renderPng([], 1, 1);
+  const queuedAbort = new AbortController();
+  const queued = h.renderRgba([], 1, 1, queuedAbort.signal);
+  const [win, frame] = await firstSent;
+  const rejected = assert.rejects(queued, error => error === queuedAbort.signal.reason);
+  queuedAbort.abort(new Error('cancel queued'));
+  await rejected;
+  h.reply(win.webContents, frame.id, Buffer.from('PNG'));
+  await first;
+  assert.equal(h.sent.length, 1);
+  t.mock.timers.tick(99);
+  assert.equal(win.isDestroyed(), false);
+  t.mock.timers.tick(1);
+  assert.equal(win.isDestroyed(), true);
+  assert.equal(h.ipcMain.listenerCount('bas:result'), 0);
+  for (const reason of ['abort', 'process gone', 'window closed', 'destroy']) {
+    const next = h.next();
+    const controller = new AbortController();
+    const pending = assert.rejects(h.renderRgba([], 1, 1, controller.signal));
+    const [live] = await next;
+    if (reason === 'abort') controller.abort(new Error('cancel active'));
+    else if (reason === 'process gone') live.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+    else if (reason === 'window closed') live.destroy();
+    else h.destroy();
+    await pending;
+    assert.equal(live.isDestroyed(), true);
+    assert.equal(h.ipcMain.listenerCount('bas:result'), 0);
+  }
 });
 
 for (const status of ['completed', 'failed']) {
