@@ -1,8 +1,8 @@
 const path = require('path');
 const { SCHEMA_VERSION, assertSchemaVersion } = require('./infra/json-store');
-const { DOWNLOAD_DEFAULTS, AUDIO_FORMATS, CONTAINER_FORMATS, VIDEO_QUALITIES, AUDIO_QUALITIES, normalizeVideoQuality } = require('./download/constants');
+const { DOWNLOAD_DEFAULTS, AUDIO_FORMATS, CONTAINER_FORMATS, VIDEO_QUALITIES, AUDIO_QUALITIES } = require('./download/constants');
 const { validateContentModes } = require('./download/request');
-const { getMediaCapabilities, normalizeFragmentThreads, parseRetryCount } = require('./download/options');
+const { getMediaCapabilities, normalizeFragmentThreads, normalizeVideoQuality, parseRetryCount } = require('./download/options');
 const { limitRateArg } = require('./download/formats');
 
 const SETTING_KEYS = new Set(['downloadDir', ...Object.keys(DOWNLOAD_DEFAULTS)]);
@@ -73,4 +73,4 @@ function applySettingsChanges(currentValue, changes, defaultDownloadDir, isDirec
   return normalizeSettings({ ...current, ...safe }, defaultDownloadDir, true);
 }
 
-module.exports = { SCHEMA_VERSION, defaults, normalizeSettings, applySettingsChanges };
+module.exports = { defaults, normalizeSettings, applySettingsChanges };

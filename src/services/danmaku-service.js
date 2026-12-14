@@ -246,9 +246,9 @@ function createDanmakuService({
           args.push('-i', 'danmaku.ass', '-map', '0:v', '-map', '0:a?', '-map', '1:0', '-c', 'copy', '-disposition:s:0', 'default');
         } else {
           const targetFps = smoothFps === true ? 60 : smoothFps;
-          const upsample = Boolean(format === 'mp4' && targetFps && (fps === null || fps < targetFps - 0.5));
+          const upsample = Boolean(targetFps && (fps === null || fps < targetFps - 0.5));
           const filter = upsample ? `fps=${targetFps},ass=danmaku.ass` : 'ass=danmaku.ass';
-          const renderer = format === 'mp4' && bas.hasBas ? (basRenderer ??= createBasRenderer?.()) : null;
+          const renderer = bas.hasBas ? (basRenderer ??= createBasRenderer?.()) : null;
           const basFps = Math.min(120, Math.max(1, (upsample ? targetFps : fps) || 30));
           if (renderer) await encodeBasWindows(job, cwd, renderer, bas, metadata, basFps, filter, args);
           else args.push('-map', '0:V:0', '-map', '0:a?', '-vf', filter);

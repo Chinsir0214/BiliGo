@@ -4,7 +4,7 @@ const focusableSelector = [
   '[contenteditable]:not([contenteditable="false"])', '[tabindex]'
 ].join(',');
 
-export function dialogTabStops(dialog) {
+function dialogTabStops(dialog) {
   // Positive tabindex precedes the normal document-order tab stops.
   return [...dialog.querySelectorAll(focusableSelector)].filter(element =>
     !element.matches(':disabled') && !element.closest('[hidden], [inert]') &&

@@ -14,6 +14,8 @@ function createDownloadQueue({ read, write, serialize, processTask, maxConcurren
   let retryTimer;
   let retryDelay = INITIAL_RETRY_MS;
 
+  const concurrencyLimit = () => Math.max(1, Math.min(10, Math.floor(Number(maxConcurrency()) || 1)));
+
   function persistentTask(task) {
     return withoutRuntimeState(serialize(task));
   }
@@ -88,7 +90,7 @@ function createDownloadQueue({ read, write, serialize, processTask, maxConcurren
         return;
       }
     }
-    const limit = Math.max(1, Math.min(10, Number(maxConcurrency()) || 1));
+    const limit = concurrencyLimit();
     while (activeTasks.size < limit && downloadQueue.length) {
       const task = downloadQueue.shift();
       activeTasks.set(task.id, task);
@@ -113,7 +115,7 @@ function createDownloadQueue({ read, write, serialize, processTask, maxConcurren
       ids.add(task.id);
     }
     const previous = downloadQueue.length;
-    const capacity = Math.max(1, Math.min(10, Math.floor(Number(maxConcurrency()) || 1)));
+    const capacity = concurrencyLimit();
     downloadQueue.push(...tasks);
     const starting = downloadQueue.splice(0, Math.max(0, capacity - activeTasks.size));
     for (const task of starting) activeTasks.set(task.id, task);
@@ -162,7 +164,7 @@ function createDownloadQueue({ read, write, serialize, processTask, maxConcurren
     return Promise.all(stopped);
   }
 
-  return { downloadQueue, activeTasks, load, save, pump, notifyConcurrencyChange: pump, enqueueMany, cancelQueued, requeueActive };
+  return { downloadQueue, activeTasks, load, save, pump, enqueueMany, cancelQueued, requeueActive };
 }
 
 module.exports = { createDownloadQueue };

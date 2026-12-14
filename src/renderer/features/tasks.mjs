@@ -1,6 +1,6 @@
 import { errorMessage, modeLabel } from '../format.mjs';
 
-export function renderTaskProgress(parts, data) {
+function renderTaskProgress(parts, data) {
   if (Number.isFinite(data.percent)) {
     const percent = Math.min(100, Math.max(0, data.percent));
     parts.track.value = percent;
@@ -119,11 +119,11 @@ export function createTasks(ctx) {
     toast(data.code === 0 ? '下载完成，已移入任务记录' : data.code === 2 ? '任务已取消' : '下载失败，详情已记录');
   }
 
-  async function restoreQueue(readQueue = () => api.listQueue()) {
+  async function restoreQueue() {
     try {
       await withTaskUpdates(async updates => {
         await waitForWindowLoad(document, window);
-        const queued = await readQueue();
+        const queued = await api.listQueue();
         for (const task of queued) acceptTask(task, updates, { prepend: false });
       });
     } catch (error) {
@@ -133,7 +133,7 @@ export function createTasks(ctx) {
 
   async function onClick(event) {
     const button = event.target.closest('button');
-    if (!button || button.disabled || !list.contains(button)) return;
+    if (!button || button.disabled) return;
     const { cancelTask, openVideo, openFolder } = button.dataset;
     if (cancelTask !== undefined) {
       const label = button.querySelector('[data-label]');
@@ -165,5 +165,5 @@ export function createTasks(ctx) {
     ctx.on('download:done', finishTask);
   }
 
-  return { bind, restoreQueue, scheduleProgress, withTaskUpdates, acceptTask, updateTask, finishTask };
+  return { bind, restoreQueue, scheduleProgress, withTaskUpdates, acceptTask };
 }

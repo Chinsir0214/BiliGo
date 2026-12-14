@@ -3,26 +3,26 @@ const path = require('path');
 const { spawn } = require('child_process');
 const httpClient = require('./infra/http-client');
 const { safeName } = require('./download/destination');
-const { assertBilibiliUrl, assertExternalUrl } = require('./security');
+const { assertBilibiliUrl } = require('./security');
+const { createResourceParser } = require('./resource/parser');
+const { createDanmakuDownloader } = require('./download/danmaku');
+const { createDownloadService } = require('./services/download-service');
+const { createUpdateChecker } = require('./update');
+const { registerHandlers } = require('./ipc/register-handlers');
 
 function createAppRuntime(overrides = {}) {
-  const electron = overrides.electron || (overrides.app ? overrides : require('electron'));
+  const electron = overrides.electron || require('electron');
   const { app, BrowserWindow, ipcMain, session, shell, clipboard, dialog } = electron;
   const {
     process: runtimeProcess = process,
     createLogger = require('./infra/logger').createLogger,
     createAuthSession = require('./auth/session').createAuthSession,
-    createResourceParser = require('./resource/parser').createResourceParser,
-    createDanmakuDownloader = require('./download/danmaku').createDanmakuDownloader,
     createDownloadExecutor = require('./download/executor').createDownloadExecutor,
     createQueueStore = require('./download/queue-store').createQueueStore,
     createTaskWorkspace = require('./download/file-workspace').createTaskWorkspace,
     createLocalDataReader = require('./local-data').createLocalDataReader,
-    createDownloadService = require('./services/download-service').createDownloadService,
     createDanmakuService = require('./services/danmaku-service').createDanmakuService,
     createBasRenderer = require('./danmaku/bas-renderer').createBasRenderer,
-    createUpdateChecker = require('./update').createUpdateChecker,
-    registerHandlers = require('./ipc/register-handlers').registerHandlers,
     resolveTool = require('./tools').resolveTool,
     requestJson = httpClient.requestJson,
     requestJsonWithHeaders = httpClient.requestJsonWithHeaders,
@@ -109,7 +109,7 @@ function createAppRuntime(overrides = {}) {
         autoUpdater.autoInstallOnAppQuit = false;
         return autoUpdater.checkForUpdates();
       },
-      requestJson, log, assertExternalUrl
+      requestJson, log
     });
 
     let resumed = false;

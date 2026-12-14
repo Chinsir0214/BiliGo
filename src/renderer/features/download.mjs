@@ -197,8 +197,6 @@ export function createDownload(ctx) {
 
   async function submit() {
     if (submitting) return;
-    if (parsing) return toast('请等待解析完成');
-    if (!resource) return toast('请先解析链接');
     const inputs = [...list.querySelectorAll('input:not(:disabled)')];
     const selectedItems = inputs.filter(input => input.checked).map(input => resource.items[Number(input.dataset.index)]);
 
@@ -216,11 +214,9 @@ export function createDownload(ctx) {
       const values = form.readDownloadForm({
         sourceUrl, selectedItems, resource, modes: selectedContentModes(), controls, subtitleValues: selects.subtitlePicker.values()
       });
-      values.videoQuality = options.normalizeVideoQuality(values.videoQuality);
       const invalid = form.validateDownloadForm(values);
       if (invalid) return toast(invalid);
       const requests = selectedItems.map(item => form.buildDownloadRequest(values, item));
-      // Progress and completion events can arrive before the batch reply.
       await ctx.tasks.withTaskUpdates(async updates => {
         const tasks = await enqueueBatchItems(requests, api.startDownloads);
         for (const task of tasks) ctx.tasks.acceptTask(task, updates);
@@ -267,5 +263,5 @@ export function createDownload(ctx) {
     syncSubmit();
   }
 
-  return { bind, hydrateThumbnails, syncDerivedUi, selectedContentModes };
+  return { bind, hydrateThumbnails, syncDerivedUi };
 }

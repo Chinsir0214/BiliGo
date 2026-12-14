@@ -1,12 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-function deferred() {
-  let resolve, reject;
-  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-}
-
 class Element {
   constructor(tag = 'div') {
     this.tag = tag;
@@ -135,7 +129,7 @@ test('queue restoration keeps the downloading task ahead of the queued task', as
 
 test('queue restoration replays latest progress by ID and terminal events win over stale snapshots', async () => {
   const { createTasks } = await import('../src/renderer/features/tasks.mjs');
-  const snapshot = deferred();
+  const snapshot = Promise.withResolvers();
   const ctx = taskFixture({ listQueue: () => snapshot.promise });
   const tasks = createTasks(ctx);
   tasks.bind();
@@ -200,7 +194,7 @@ test('retry clicks restore the action on success and rejection', async () => {
   const list = ctx.$('#historyList');
   const button = list.querySelector('[data-retry-task]');
   for (const success of [true, false]) {
-    attempt = deferred();
+    attempt = Promise.withResolvers();
     const click = list.fire('click', button);
     assert.equal(button.disabled, true);
     await list.fire('click', button);
@@ -217,7 +211,7 @@ test('retry clicks restore the action on success and rejection', async () => {
 
 test('delete and confirmed clear serialize mutations and cancellation preserves records', async () => {
   const { createHistory } = await import('../src/renderer/features/history.mjs');
-  const remove = deferred(), clear = deferred();
+  const remove = Promise.withResolvers(), clear = Promise.withResolvers();
   const calls = [];
   let records = [{ id: 'one' }, { id: 'two' }];
   const ctx = fixture({
@@ -267,7 +261,7 @@ test('delete and confirmed clear serialize mutations and cancellation preserves 
 
 test('a late loginStatus cannot overwrite a successful login', async () => {
   const { createAuth } = await import('../src/renderer/features/auth.mjs');
-  const status = deferred();
+  const status = Promise.withResolvers();
   const ctx = fixture({ loginStatus: () => status.promise });
   for (const id of ['#loginBtn', '#loginSmall']) ctx.$(id).part('[data-label]');
   const auth = createAuth(ctx);
@@ -283,7 +277,7 @@ test('a late loginStatus cannot overwrite a successful login', async () => {
 test('saveSetting serializes writes and applies normalized values from the last response', async () => {
   const { createSettings } = await import('../src/renderer/features/settings.mjs');
   const writes = [];
-  const first = deferred(), second = deferred();
+  const first = Promise.withResolvers(), second = Promise.withResolvers();
   const ctx = fixture({ setSettings: patch => {
     writes.push(patch);
     return writes.length === 1 ? first.promise : second.promise;

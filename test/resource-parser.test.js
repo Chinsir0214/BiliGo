@@ -40,8 +40,8 @@ test('favorite parsing loads every page at once and retains resource metadata', 
     duration: index === 0 ? '1:20' : 0
   }));
   const resourceParser = parser({
-    requestJson: async (url, options) => {
-      calls.push({ url, options });
+    requestJson: async (url, headers, options) => {
+      calls.push({ url, headers, options });
       const page = Number(new URL(url).searchParams.get('pn'));
       return {
         code: 0,
@@ -55,7 +55,7 @@ test('favorite parsing loads every page at once and retains resource metadata', 
   });
   const result = await resourceParser.parseResource('https://www.bilibili.com/list/ml123?fid=456');
   assert.deepEqual(calls.map(call => Number(new URL(call.url).searchParams.get('pn'))), [1, 2, 3]);
-  assert.equal(calls[0].options.headers.Cookie, 'SESSDATA=test');
+  assert.equal(calls[0].headers.Cookie, 'SESSDATA=test');
   assert.deepEqual({ type: result.type, favoriteId: result.favoriteId, title: result.title, total: result.total }, {
     type: 'favorite', favoriteId: '456', title: '我的收藏夹', total: 45
   });
@@ -63,26 +63,6 @@ test('favorite parsing loads every page at once and retains resource metadata', 
   assert.deepEqual(result.items.map(item => item.id), medias.map(item => item.bvid));
   assert.equal(result.items[0].duration, 80);
   assert.equal(result.thumbnail, 'cover.jpg');
-});
-
-test('favorite page helper validates input and preserves page data', async () => {
-  const calls = [];
-  const resourceParser = parser({
-    requestJson: async url => {
-      calls.push(url);
-      return { code: 0, data: { info: { media_count: 21 }, has_more: false, medias: [{ id: 2, bvid: 'BVsecond', title: '第二项' }] } };
-    }
-  });
-  const next = await resourceParser.parseFavoritePage('456', 2);
-  assert.equal(calls.length, 1);
-  assert.match(calls[0], /media_id=456&ps=20&pn=2/);
-  assert.equal(next.hasMore, false);
-  assert.equal(next.total, 21);
-  assert.equal(next.items[0].id, 'BVsecond');
-  await resourceParser.parseFavoritePage('456', 501);
-  assert.match(calls[1], /media_id=456&ps=20&pn=501/);
-  await assert.rejects(resourceParser.parseFavoritePage('456&pn=1', 2), /收藏夹 ID 无效/);
-  await assert.rejects(resourceParser.parseFavoritePage('456', 0), /收藏夹页码无效/);
 });
 
 test('favorite availability depends on a video ID rather than title keywords', async () => {
@@ -264,8 +244,8 @@ test('AV video metadata uses the view API and retains top-level cid subtitles', 
   const requests = [];
   const subtitleCalls = [];
   const resourceParser = parser({
-    requestJson: async (url, options) => {
-      requests.push({ url, options });
+    requestJson: async (url, headers, options) => {
+      requests.push({ url, headers, options });
       return { code: 0, data: { bvid: 'BV123', cid: 101, title: '单 P 视频', duration: 10, pic: 'cover' } };
     },
     playerSubtitleLanguages: async (...args) => {
@@ -278,7 +258,7 @@ test('AV video metadata uses the view API and retains top-level cid subtitles', 
   const result = await resourceParser.parseResource(url, { signal: controller.signal });
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, 'https://api.bilibili.com/x/web-interface/view?aid=123');
-  assert.deepEqual(requests[0].options.headers, { Cookie: 'SESSDATA=test', Referer: 'https://www.bilibili.com/' });
+  assert.deepEqual(requests[0].headers, { Cookie: 'SESSDATA=test', Referer: 'https://www.bilibili.com/' });
   assert.equal(requests[0].options.signal.aborted, false);
   controller.abort();
   assert.equal(requests[0].options.signal.reason, controller.signal.reason);

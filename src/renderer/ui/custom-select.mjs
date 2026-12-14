@@ -1,4 +1,4 @@
-export function initCustomSelect(wrapper, { select, multiple, emptyLabel, menuId, fieldLabel, closeOthers }) {
+function initCustomSelect(wrapper, { select, multiple, emptyLabel, menuId, fieldLabel, closeOthers }) {
   const document = wrapper.ownerDocument;
   const button = wrapper.querySelector('.custom-select-button');
   const menu = wrapper.querySelector('.custom-select-menu');
@@ -8,7 +8,7 @@ export function initCustomSelect(wrapper, { select, multiple, emptyLabel, menuId
     label.dataset.label = '';
     button.replaceChildren(label);
   }
-  menu.id ||= menuId;
+  menu.id = menuId;
   menu.setAttribute('aria-label', fieldLabel);
   button.setAttribute('aria-controls', menu.id);
   if (multiple) menu.setAttribute('aria-multiselectable', 'true');

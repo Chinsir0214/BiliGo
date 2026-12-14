@@ -1,18 +1,12 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { createTaskWorkspace } = require('../src/download/file-workspace');
-
-function temporaryRoot(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'biligo-workspace-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  return root;
-}
+const { createTempDir } = require('./helpers/test-env');
 
 test('commits multiple outputs without overwriting a destination file', async t => {
-  const root = temporaryRoot(t);
+  const root = createTempDir(t, 'biligo-workspace-');
   const destination = path.join(root, 'Collection');
   fs.mkdirSync(destination);
   fs.writeFileSync(path.join(destination, 'episode.mp4'), 'original video');
@@ -35,7 +29,7 @@ test('commits multiple outputs without overwriting a destination file', async t 
 });
 
 test('cancel cleanup removes only this task stage', t => {
-  const root = temporaryRoot(t);
+  const root = createTempDir(t, 'biligo-workspace-');
   const destination = path.join(root, 'Collection');
   fs.mkdirSync(destination);
   fs.writeFileSync(path.join(destination, 'existing.mp4'), 'keep me');
@@ -53,7 +47,7 @@ test('cancel cleanup removes only this task stage', t => {
 });
 
 test('a restarted task removes its own stale stage before downloading again', async t => {
-  const root = temporaryRoot(t);
+  const root = createTempDir(t, 'biligo-workspace-');
   const first = createTaskWorkspace({ destinationRoot: root, taskId: 'resume-me' });
   fs.writeFileSync(path.join(first.stageDir, 'old.part'), 'obsolete');
 
@@ -71,7 +65,7 @@ test('a restarted task removes its own stale stage before downloading again', as
 });
 
 test('rejects unowned stage and destinations outside the chosen root', async t => {
-  const root = temporaryRoot(t);
+  const root = createTempDir(t, 'biligo-workspace-');
   const workspace = createTaskWorkspace({ destinationRoot: root, taskId: 'guarded' });
   fs.writeFileSync(path.join(workspace.stageDir, 'video.mp4'), 'video');
   await assert.rejects(workspace.commit(path.dirname(root)), /目标目录超出下载根目录/);
@@ -81,7 +75,7 @@ test('rejects unowned stage and destinations outside the chosen root', async t =
 });
 
 test('failed cross-volume copies clean up temporary files and roll back published outputs', async t => {
-  const root = temporaryRoot(t);
+  const root = createTempDir(t, 'biligo-workspace-');
   const workspace = createTaskWorkspace({ destinationRoot: root, taskId: 'copy-fallback' });
   fs.writeFileSync(path.join(workspace.stageDir, 'a.mp4'), 'fresh');
   fs.writeFileSync(path.join(workspace.stageDir, 'b.srt'), 'subtitles');

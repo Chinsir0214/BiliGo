@@ -71,10 +71,7 @@ function abortable(signal, operation) {
   return new Promise((resolve, reject) => {
     const abort = () => reject(signal.reason);
     signal.addEventListener('abort', abort, { once: true });
-    Promise.resolve().then(() => {
-      signal.throwIfAborted();
-      return operation();
-    }).then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+    Promise.resolve().then(() => operation()).then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
 }
 
@@ -123,7 +120,7 @@ function createResourceParser({
 
   async function fetchPlayerSubtitles(bvid, cid, { signal }) {
     const url = `https://api.bilibili.com/x/player/wbi/v2?bvid=${encodeURIComponent(bvid)}&cid=${encodeURIComponent(cid)}`;
-    const result = await requestJson(url, { headers: { Cookie: cookieHeader(url) }, signal });
+    const result = await requestJson(url, { Cookie: cookieHeader(url) }, { signal });
     if (result.code && result.code !== 0) throw new Error(result.message || '字幕读取失败');
     return subtitleLanguages(result.data?.subtitle?.subtitles || result.data?.subtitle?.list);
   }
@@ -142,15 +139,13 @@ function createResourceParser({
   }
 
   async function readFavoritePage(favoriteId, page, signal) {
-    const id = String(favoriteId);
-    const pageNumber = Number(page);
-    if (!/^\d+$/.test(id)) throw new Error('收藏夹 ID 无效');
-    if (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > MAX_FAVORITE_PAGES) throw new Error('收藏夹页码无效');
-    const result = await retryTransient(signal, () => requestJson(`https://api.bilibili.com/x/v3/fav/resource/list?media_id=${id}&ps=${FAVORITE_PAGE_SIZE}&pn=${pageNumber}&platform=web`, {
-      headers: { Cookie: cookieHeader('https://api.bilibili.com/'), Referer: 'https://space.bilibili.com/' }, signal
-    }));
+    const result = await retryTransient(signal, () => requestJson(
+      `https://api.bilibili.com/x/v3/fav/resource/list?media_id=${favoriteId}&ps=${FAVORITE_PAGE_SIZE}&pn=${page}&platform=web`,
+      { Cookie: cookieHeader('https://api.bilibili.com/'), Referer: 'https://space.bilibili.com/' },
+      { signal }
+    ));
     if (result.code !== 0) throw new Error(result.message || '无法读取收藏夹');
-    const items = (result.data?.medias || []).map((item, index) => favoriteItem(item, index, pageNumber));
+    const items = (result.data?.medias || []).map((item, index) => favoriteItem(item, index, page));
     const count = Number(result.data?.info?.media_count);
     return {
       title: result.data?.info?.title || '收藏夹',
@@ -195,15 +190,13 @@ function createResourceParser({
       function abort() { stop(signal.reason); }
       function collect(data, kind) {
         if (settled) return;
-        const bytes = Buffer.isBuffer(data) ? data.length : Buffer.byteLength(String(data));
-        outputBytes += bytes;
+        outputBytes += data.length;
         if (outputBytes > maxOutputBytes) {
           stop(new Error('视频信息解析输出过大'));
           return;
         }
-        const chunk = Buffer.isBuffer(data) ? data : Buffer.from(String(data));
-        if (kind === 'stdout') output += stdoutDecoder.write(chunk);
-        else errorOutput += stderrDecoder.write(chunk);
+        if (kind === 'stdout') output += stdoutDecoder.write(data);
+        else errorOutput += stderrDecoder.write(data);
       }
 
       child.stdout.on('data', data => collect(data, 'stdout'));
@@ -259,9 +252,11 @@ function createResourceParser({
     for (let page = 0; page < 100; page += 1) {
       const query = new URLSearchParams({ type: String(type), biz_id: id, ps: '100', direction: 'false' });
       if (oid) query.set('oid', oid);
-      const response = await retryTransient(signal, () => requestJson(`https://api.bilibili.com/x/v2/medialist/resource/list?${query}`, {
-        headers: { Cookie: cookieHeader('https://api.bilibili.com/'), Referer: 'https://www.bilibili.com/' }, signal
-      }));
+      const response = await retryTransient(signal, () => requestJson(
+        `https://api.bilibili.com/x/v2/medialist/resource/list?${query}`,
+        { Cookie: cookieHeader('https://api.bilibili.com/'), Referer: 'https://www.bilibili.com/' },
+        { signal }
+      ));
       if (response.code !== 0 || !Array.isArray(response.data?.media_list)) throw new Error(response.message || '合集条目读取失败');
       const pageItems = response.data.media_list;
       if (!pageItems.length) {
@@ -315,9 +310,11 @@ function createResourceParser({
       let title = '合集';
       if (series) {
         try {
-          const info = await retryTransient(signal, () => requestJson(`https://api.bilibili.com/x/series/series?series_id=${collectionId}`, {
-            headers: { Cookie: cookieHeader('https://api.bilibili.com/'), Referer: 'https://www.bilibili.com/' }, signal
-          }));
+          const info = await retryTransient(signal, () => requestJson(
+            `https://api.bilibili.com/x/series/series?series_id=${collectionId}`,
+            { Cookie: cookieHeader('https://api.bilibili.com/'), Referer: 'https://www.bilibili.com/' },
+            { signal }
+          ));
           if (info.code === 0) title = info.data?.meta?.name || title;
         } catch { signal.throwIfAborted(); }
       }
@@ -350,16 +347,17 @@ function createResourceParser({
   }
 
   async function subtitlesForPages(bvid, pages, viewSubtitles, signal) {
+    const subtitles = pages.map(page => page.number === 1 ? [...viewSubtitles] : []);
+    if (!bvid) return subtitles;
     const local = new AbortController();
     const lookupSignal = AbortSignal.any([signal, local.signal]);
-    const subtitles = pages.map(page => page.number === 1 ? [...viewSubtitles] : []);
     const lookup = playerSubtitleLanguages || fetchPlayerSubtitles;
     let failures = 0;
     try {
       for (let start = 0; start < pages.length && !local.signal.aborted; start += PLAYER_SUBTITLE_CONCURRENCY) {
         signal.throwIfAborted();
         await Promise.all(pages.slice(start, start + PLAYER_SUBTITLE_CONCURRENCY).map(async (page, offset) => {
-          if (!bvid || !page.cid) return;
+          if (!page.cid) return;
           try {
             const found = await retryTransient(lookupSignal, () => lookup(bvid, page.cid, { signal: lookupSignal }));
             const options = [...subtitles[start + offset], ...found];
@@ -396,7 +394,7 @@ function createResourceParser({
         function appendPage(result) {
           if (result.hasMore && result.items.length === 0) throw new Error('收藏夹分页异常：有更多内容但当前页为空');
           for (const item of result.items) {
-            const key = String(item.id || item.url);
+            const key = String(item.id);
             if (seen.has(key)) continue;
             seen.add(key);
             items.push(item);
@@ -446,9 +444,7 @@ function createResourceParser({
       const videoId = video.bvid || `av${video.aid}`;
       let data;
       try {
-        data = await retryTransient(signal, () => fetchVideoInfo(video, {
-          requestJson: (target, headers, options) => requestJson(target, { headers, ...options }), cookieHeader, signal
-        }));
+        data = await retryTransient(signal, () => fetchVideoInfo(video, { requestJson, cookieHeader, signal }));
       } catch (error) {
         signal.throwIfAborted();
         log('error', `视频接口请求失败 ${videoId}: ${error.message}`);
@@ -475,16 +471,12 @@ function createResourceParser({
     return enrichCollection(classification, resource, signal);
   }
 
-  function parseFavoritePage(favoriteId, page, { signal } = {}) {
-    return readFavoritePage(favoriteId, page, operationSignal(signal));
-  }
-
   async function shutdown() {
     lifetime.abort();
     await Promise.all(stopping);
   }
 
-  return { parseResource, parseFavoritePage, shutdown };
+  return { parseResource, shutdown };
 }
 
-module.exports = { createResourceParser, subtitleLanguages, classifyBilibiliUrl };
+module.exports = { createResourceParser, subtitleLanguages };

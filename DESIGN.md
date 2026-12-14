@@ -25,7 +25,7 @@ spacing:
 
 BiliGo is a Chinese-language Windows desktop tool for choosing Bilibili media and saving it locally. Its main job is to make a link, download options, parsed items, and task status readable in one workflow. The existing interface uses a dark navigation rail against a light work surface, compact labels, and restrained borders. The resource title and selected items, not decoration, carry the emphasis.
 
-`src/styles/tokens.css` owns runtime tokens, `src/styles.css` owns the application shell, dialogs, and toast, `src/styles/controls.css` owns reusable form controls and actions, and `src/styles/views.css` owns download, history, and settings layouts. The palette above maps to `--ink`, `--accent`, `--canvas`, `--surface`, `--line`, and `--muted` in that order.
+`src/styles/tokens.css` owns runtime tokens, `src/styles.css` owns the application shell, dialogs, and toast, `src/styles/controls.css` owns reusable form controls and actions, and `src/styles/views.css` owns download, history, danmaku studio, and settings layouts. The palette above maps to `--ink`, `--accent`, `--canvas`, `--surface`, `--line`, and `--muted` in that order.
 
 ## Layout and type
 

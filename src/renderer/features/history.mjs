@@ -9,7 +9,7 @@ export function sameHistoryRecord(a, b) {
     && filesA.length === filesB.length && filesA.every((file, index) => file === filesB[index]);
 }
 
-export function mergeHistoryRecords(snapshot, recent) {
+function mergeHistoryRecords(snapshot, recent) {
   return [...recent.values()].reverse().concat(snapshot.filter(record => !recent.has(String(record.id))));
 }
 
@@ -181,12 +181,11 @@ export function createHistory(ctx) {
 
   async function onClick(event) {
     const button = event.target.closest('button');
-    if (!button || button.disabled || !list.contains(button)) return;
+    if (!button || button.disabled) return;
     const { retryTask, openFile, openFolder, copyLink } = button.dataset;
     if (button.dataset.danmakuRecord !== undefined) return ctx.navigation.switchView('danmaku', button.dataset.danmakuRecord);
     if (retryTask !== undefined) return retry(button, retryTask);
     if (openFile !== undefined) {
-      if (!openFile) return toast('没有可打开的文件');
       try { await api.playLocalVideo(openFile); }
       catch (error) { toast(`打开文件失败：${errorMessage(error)}`); }
     } else if (openFolder !== undefined) {
@@ -258,5 +257,5 @@ export function createHistory(ctx) {
     syncHistoryActions();
   }
 
-  return { bind, loadHistory, syncHistoryActions, upsertRecord, clearHistory, deleteSelected };
+  return { bind, loadHistory, syncHistoryActions, upsertRecord };
 }

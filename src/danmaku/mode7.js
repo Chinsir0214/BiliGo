@@ -108,7 +108,7 @@ function renderMode7(comment, { width, height, opacity, videoEnd, remaining }, e
   const lifeCs = Math.round(lifetime * 100);
   const start = comment.start;
   const end = Math.min(start + lifeCs, videoEnd);
-  if (end <= start || !Number.isSafeInteger(lifeCs) || !Number.isSafeInteger(end)) return;
+  if (end <= start || !Number.isSafeInteger(end)) return;
   const lifeMs = Math.round(lifetime * 1000);
   if (!Number.isSafeInteger(lifeMs)) return;
   const scale = Math.min(width / STAGE_WIDTH, height / STAGE_HEIGHT);

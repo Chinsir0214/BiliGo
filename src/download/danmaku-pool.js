@@ -98,7 +98,7 @@ function createDanmakuWorkerPool({ limit = Math.max(1, Math.min(2, availablePara
     return closing;
   }
 
-  return { decode, shutdown, destroy: shutdown };
+  return { decode, shutdown };
 }
 
 module.exports = { createDanmakuWorkerPool };

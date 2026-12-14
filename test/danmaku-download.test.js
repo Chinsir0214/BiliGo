@@ -229,7 +229,6 @@ test('bounded workers handle queued cancellation, reuse, failure recovery and id
   const recovered = decode('<i/>');
   await assert.rejects(failed, /弹幕响应不是有效 XML/);
   assert.equal(new TextDecoder().decode(await recovered), '<i/>');
-  // Invalid XML rejects the job, leaving the same worker available for the next one.
   assert.equal(workers.length, 1);
   workers[0].ref();
   await once(workers[0], 'exit');

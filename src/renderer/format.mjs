@@ -18,10 +18,10 @@ export function errorMessage(error) {
 export function imageUrl(value) {
   if (typeof value !== 'string') return '';
   const source = value.trim();
-  if (!/^https:\/\//i.test(source) || /[\s\\]/.test(source)) return '';
+  if (/[\s\\]/.test(source)) return '';
   try {
     const url = new URL(source);
-    return url.protocol === 'https:' && url.hostname && !url.username && !url.password ? url.href : '';
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : '';
   } catch {
     return '';
   }

@@ -137,10 +137,8 @@ export function createAuth(ctx) {
       button.addEventListener('click', () => handleAccount(button));
     }
     avatar.addEventListener('error', () => { avatar.hidden = true; });
-    refreshStatus.addEventListener('click', () => handleAccount(undefined));
-    refreshQr.addEventListener('click', () => {
-      if (modal.isOpen(dialog)) return beginLogin(undefined);
-    });
+    refreshStatus.addEventListener('click', () => handleAccount());
+    refreshQr.addEventListener('click', () => beginLogin());
     closeButton.addEventListener('click', closeLogin);
     on('login:success', data => {
       ++authVersion;

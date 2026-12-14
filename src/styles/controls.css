@@ -1,4 +1,4 @@
-:where(button, input, textarea) {
+:where(button, input) {
   font-family: inherit;
 }
 
@@ -103,8 +103,7 @@ button:disabled {
   opacity: 1;
 }
 
-.text-button:disabled,
-#clearStudioVideo:disabled {
+.text-button:disabled {
   border-color: transparent;
   background: none;
   opacity: .55;
@@ -157,8 +156,7 @@ input:not([type="checkbox"], [type="range"]),
   font-weight: 400;
 }
 
-:is(.format-grid, .settings-grid) input:not([type="checkbox"], [type="range"]),
-.custom-select-button {
+:is(.format-grid, .settings-grid) input:not([type="checkbox"], [type="range"]) {
   display: block;
   width: 100%;
   height: 42px;
@@ -183,8 +181,16 @@ input[type="checkbox"] {
   accent-color: var(--accent);
 }
 
+.custom-select {
+  position: relative;
+}
+
 .custom-select-button {
+  position: relative;
+  width: 100%;
+  height: 42px;
   padding-right: 38px;
+  text-align: left;
   cursor: pointer;
   box-shadow: 0 1px 0 var(--shadow-control);
 }
@@ -192,15 +198,6 @@ input[type="checkbox"] {
 .custom-select-button:enabled:hover {
   border-color: var(--control-border-hover);
   background-color: var(--surface-hover);
-}
-
-.custom-select {
-  position: relative;
-}
-
-.custom-select-button {
-  position: relative;
-  text-align: left;
 }
 
 .custom-select-button,
@@ -338,7 +335,6 @@ label:has(> #studioRecord) .custom-select-option:first-child:not(:last-child) {
 }
 
 .content-check.is-disabled,
-input:not([type="checkbox"], [type="range"]):disabled,
 .custom-select-button:disabled {
   color: var(--muted);
   background-color: var(--soft);
@@ -536,8 +532,7 @@ input:not([type="checkbox"], [type="range"]):disabled,
   .ghost-button:disabled,
   .icon-button:disabled,
   .text-button:disabled,
-  .custom-select-button:disabled,
-  #clearStudioVideo:disabled {
+  .custom-select-button:disabled {
     color: GrayText;
     border-color: GrayText;
     opacity: 1;
@@ -574,15 +569,6 @@ input:not([type="checkbox"], [type="range"]):disabled,
 
   .switch input:checked + .switch-track::after {
     background: HighlightText;
-  }
-
-  .switch input:disabled + .switch-track {
-    border-color: GrayText;
-    background: Canvas;
-  }
-
-  .switch input:disabled + .switch-track::after {
-    background: GrayText;
   }
 
   .switch input:focus-visible + .switch-track {

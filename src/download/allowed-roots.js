@@ -24,4 +24,4 @@ function collectAllowedLocalRoots({ settingsDownloadDir, defaultDownloadDir, his
   return [...unique.values()];
 }
 
-module.exports = { collectAllowedLocalRoots, pathKey };
+module.exports = { collectAllowedLocalRoots };

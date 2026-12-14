@@ -1,13 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { createAuthSession } = require('../src/auth/session');
+const { createTempDir } = require('./helpers/test-env');
 
 function harness(t, handleRequest, resolveLoginCookies = async () => []) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'biligo-auth-test-'));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const directory = createTempDir(t, 'biligo-auth-test-');
   const cookieFile = path.join(directory, 'cookies.txt');
   const profileFile = path.join(directory, 'profile.json');
   const events = [];
@@ -80,7 +79,6 @@ test('an unauthenticated profile response clears the cache before offline fallba
     return response;
   });
   for (const invalidNav of [{ code: -101, message: '账号未登录' }, { code: 0, data: { isLogin: false } }]) {
-    // Each explicit logout response invalidates both credentials and cached identity.
     fs.writeFileSync(cookieFile, '# Netscape HTTP Cookie File\n.bilibili.com\tTRUE\t/\tFALSE\t0\tSESSDATA\told');
     response = { code: 0, data: { uname: '旧用户', face: 'old.jpg' } };
     assert.deepEqual(await auth.getProfile(), { name: '旧用户', avatar: 'old.jpg' });

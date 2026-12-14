@@ -11,7 +11,7 @@ export function createNavigation(ctx) {
   const links = $$('.nav-item');
   const panels = $$('.view');
 
-  function switchView(view, recordId = undefined) {
+  function switchView(view, recordId) {
     if (!Object.hasOwn(pages, view)) return;
     const previous = state.activeView;
     if (previous === 'history') state.historyScrollTop = container.scrollTop;

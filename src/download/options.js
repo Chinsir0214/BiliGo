@@ -3,7 +3,6 @@
   else root.BiliGoDownloadOptions ||= factory();
 })(globalThis, function () {
   const MEDIA_MODES = Object.freeze(['video-audio', 'video', 'audio']);
-  const MEDIA_FILE_EXTENSIONS = Object.freeze(['mp4', 'mkv', 'webm', 'mov', 'm4a', 'mp3', 'flac', 'wav', 'aac', 'ogg', 'opus']);
   const MEDIA_FILE_PATTERN = /\.(mp4|mkv|webm|mov|m4a|mp3|flac|wav|aac|ogg|opus)$/i;
   const DEFAULT_VIDEO_QUALITY = 'bv*';
 
@@ -35,7 +34,7 @@
   const DEFAULT_FRAGMENT_THREADS = 4;
 
   function normalizeContentModes(value, fallback = ['video-audio']) {
-    const values = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : fallback;
+    const values = Array.isArray(value) ? value : typeof value === 'string' ? [value] : fallback;
     return values.flatMap(mode => String(mode || '').split(',')).map(mode => mode.trim().replace(/^video\+audio$/i, 'video-audio')).filter(Boolean);
   }
 
@@ -63,5 +62,5 @@
       : DEFAULT_FRAGMENT_THREADS;
   }
 
-  return { MEDIA_FILE_EXTENSIONS, MEDIA_FILE_PATTERN, isPlayableMediaPath, isDanmakuXmlPath, isDanmakuVideoPath, DEFAULT_VIDEO_QUALITY, normalizeVideoQuality, isAllowedBilibiliInputUrl, MEDIA_MODES, DEFAULT_FRAGMENT_THREADS, normalizeContentModes, getMediaCapabilities, parseRetryCount, normalizeFragmentThreads };
+  return { isPlayableMediaPath, isDanmakuXmlPath, isDanmakuVideoPath, DEFAULT_VIDEO_QUALITY, normalizeVideoQuality, isAllowedBilibiliInputUrl, MEDIA_MODES, DEFAULT_FRAGMENT_THREADS, normalizeContentModes, getMediaCapabilities, parseRetryCount, normalizeFragmentThreads };
 });

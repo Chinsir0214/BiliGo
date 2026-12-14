@@ -1,4 +1,4 @@
-const { assertExternalUrl: validateExternalUrl } = require('./security');
+const { assertExternalUrl } = require('./security');
 
 const UPDATE_REPOSITORY = 'https://github.com/Chinsir0214/BiliGo';
 const UPDATE_API = 'https://api.github.com/repos/Chinsir0214/BiliGo';
@@ -29,7 +29,7 @@ function isNewerVersion(latest, current) {
   return a.pre.length > b.pre.length;
 }
 
-function createUpdateChecker({ getCurrentVersion, checkForUpdates, requestJson, log = () => {}, assertExternalUrl = validateExternalUrl }) {
+function createUpdateChecker({ getCurrentVersion, checkForUpdates, requestJson, log = () => {} }) {
   return async function checkForPublishedUpdate() {
     const currentVersion = getCurrentVersion();
     const fallbackPageUrl = UPDATE_REPOSITORY + '/releases/latest';

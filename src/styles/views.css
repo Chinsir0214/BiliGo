@@ -282,12 +282,6 @@
   transition: var(--progress-fill-transition);
 }
 
-.progress-track::-moz-progress-bar {
-  border-radius: inherit;
-  background: var(--progress-fill);
-  transition: var(--progress-fill-transition);
-}
-
 @keyframes pending-progress {
   from { background-position-x: 0%; }
   to { background-position-x: 100%; }
@@ -408,7 +402,7 @@
   background: none;
 }
 
-#clearStudioVideo:hover:not(:disabled) {
+#clearStudioVideo:hover {
   background: var(--soft);
 }
 
@@ -833,10 +827,6 @@
 
 .selection-item.unavailable em {
   color: var(--warning);
-}
-
-.selection-item.unavailable .selection-item-duration {
-  color: var(--muted);
 }
 
 .selection-download {

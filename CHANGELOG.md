@@ -1,5 +1,17 @@
 # 更新日志 · Changelog
 
+## 1.8.1
+
+### 简体中文
+
+- 清理下载、弹幕、渲染层与样式中的冗余代码、死分支和重复校验，统一 HTTP 客户端调用签名，并收紧请求参数与路径/URL 的边界检查。
+- 精简无用注释与测试辅助代码，并同步更新 `DESIGN.md` 与 `tools/README.md`。
+
+### English
+
+- Removed redundant code, dead branches, and duplicate validation across download, danmaku, renderer, and style modules, unified HTTP client call signatures, and tightened boundary checks for request parameters, paths, and URLs.
+- Cleaned up unused comments and test helpers, and updated `DESIGN.md` and `tools/README.md`.
+
 ## 1.8.0
 
 ### 简体中文

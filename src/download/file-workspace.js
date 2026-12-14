@@ -32,7 +32,6 @@ function assertDirectoryWithoutLink(directory) {
 }
 
 function removeOwnedTree(stageRoot, stageDir) {
-  // Resolve and compare absolute paths before any recursive removal, including on Windows.
   const root = path.resolve(stageRoot);
   const target = path.resolve(stageDir);
   if (pathKey(target) === pathKey(root) || !isWithin(root, target)) throw new Error('任务暂存目录超出预期范围');
@@ -122,7 +121,7 @@ function createTaskWorkspace({ destinationRoot, taskId, onWarning }) {
   }
 
   if (fs.existsSync(stageDir)) {
-    if (!assertOwned()) throw new Error('任务暂存目录无效');
+    assertWorkspaceMarker(root, stageDir, taskId);
     removeOwnedTree(stageRoot, stageDir);
   }
   fs.mkdirSync(stageDir);

@@ -95,7 +95,7 @@ function createJsonStore(filePath, {
       }
     }
     if (invalid) throw invalid;
-    return typeof initial === 'function' ? initial() : initial;
+    return initial();
   }
 
   function write(value) {

@@ -11,7 +11,7 @@ export function readDownloadForm({ sourceUrl, selectedItems, resource, modes, co
     hasSubtitleOptions: resource.items.some(item => item.subtitleLanguages?.length),
     folderName: resource.type !== 'video' ? resource.title : '',
     modes: [...modes],
-    embedSubs: controls.embedSubs.checked === true,
+    embedSubs: controls.embedSubs.checked,
     subtitleLangs: selectedSubtitleLangs || controls.subtitleLangs.value.trim() || 'all',
     videoQuality: controls.videoQuality.value,
     audioQuality: controls.audioQuality.value,

@@ -14,7 +14,7 @@ const { assertBilibiliUrl, isAllowedLocalPath: pathAllowedInRoots } = require('.
 const { createLocalDataReader } = require('../local-data');
 const { defaults, normalizeSettings, applySettingsChanges } = require('../settings');
 
-function safeTemplate(value) { const template = String(value || DOWNLOAD_DEFAULTS.filenameTemplate).replace(/[\\/]/g, '_').replace(/\.\./g, '_').trim(); return template && !path.isAbsolute(template) ? template : DOWNLOAD_DEFAULTS.filenameTemplate; }
+function safeTemplate(value) { return String(value || DOWNLOAD_DEFAULTS.filenameTemplate).replace(/[\\/]/g, '_').replace(/\.\./g, '_').trim() || DOWNLOAD_DEFAULTS.filenameTemplate; }
 function fileStats(files) { return files.reduce((total, file) => { try { return total + fs.statSync(file).size; } catch (_) { return total; } }, 0); }
 
 function downloadRecord(task, destination, modes, status, startedAt, files, error = '') {
@@ -52,7 +52,7 @@ function createDownloadService({
   function persistSettings(next) {
     localData.writeSettings(settingsFile, next);
     settings = next;
-    downloadManager.notifyConcurrencyChange();
+    downloadManager.pump();
     return next;
   }
 
@@ -164,7 +164,6 @@ function createDownloadService({
     if (task.cancelled) throw new Error('下载已取消');
   }
 
-
   async function runDownloadTask(task) {
     const startedAt = Date.now();
     const destinationRoot = task.outputDir || getSettings().downloadDir;
@@ -176,7 +175,7 @@ function createDownloadService({
     try {
       workspace = makeWorkspace({ destinationRoot, taskId: task.id, onWarning: error => log('warn', error) });
       const runYtdlp = args => downloadExecutor.run(task, args, downloadUrls);
-      const output = path.join(workspace.stageDir, safeTemplate(task.filenameTemplate));
+      const output = path.join(workspace.stageDir, task.filenameTemplate);
 
       if (modes.includes('danmaku')) {
         task.danmakuController = new AbortController();
@@ -279,4 +278,4 @@ function createDownloadService({
     readHistory, writeHistory, isAllowedLocalPath, download, downloadBatch, retry, cancel, listQueue, resume, shutdown };
 }
 
-module.exports = { createDownloadService, restoreDownloadRequest, downloadRecord };
+module.exports = { createDownloadService };

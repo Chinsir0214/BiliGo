@@ -17,8 +17,7 @@ function readLines(stream, onLine, onActivity) {
     used = 0;
     overflow = false;
   }
-  stream.on('data', chunk => {
-    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+  stream.on('data', bytes => {
     if (!bytes.length) return;
     onActivity();
     let start = 0;

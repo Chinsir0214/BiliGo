@@ -5,11 +5,6 @@ const redirects = new Set([301, 302, 303, 307, 308]);
 
 function createHttpClient({ httpsGet = https.get, timeoutMs: defaultTimeout = 10000 } = {}) {
   function fetchResponse(url, headers, options, headersOnly) {
-    // Older callers use the Node-style { headers, signal } options object.
-    if (!options && headers && ('headers' in headers || 'signal' in headers)) {
-      options = headers;
-      headers = options.headers;
-    }
     const { signal, timeoutMs = defaultTimeout, maxBytes = 32 * 1024 * 1024,
       allowRedirect = false, acceptStatus = status => status >= 200 && status < 300 } = options || {};
 
@@ -45,25 +40,24 @@ function createHttpClient({ httpsGet = https.get, timeoutMs: defaultTimeout = 10
             response.resume?.();
             const error = Object.assign(new Error(`请求失败（HTTP ${statusCode}）`), { statusCode });
             settle(error);
-            response.destroy?.();
+            response.destroy();
             return;
           }
           if (headersOnly) {
             response.resume?.();
             settle(null, meta);
-            response.destroy?.();
+            response.destroy();
             return;
           }
           const chunks = [];
           let size = 0;
           response.on('data', chunk => {
             if (settled) return;
-            const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-            size += bytes.length;
+            size += chunk.length;
             if (size > maxBytes) {
               stop(new Error('响应体过大'));
-              response.destroy?.();
-            } else chunks.push(bytes);
+              response.destroy();
+            } else chunks.push(chunk);
           });
           response.on('end', () => {
             if (response.complete === false) incomplete();

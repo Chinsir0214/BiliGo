@@ -68,7 +68,7 @@ export function createSettings(ctx) {
   }
 
   async function resetSettings(event) {
-    if (resetting || !modal.isOpen(dialog)) return;
+    if (resetting) return;
     resetting = true;
     const button = event.currentTarget;
     const actions = dialog.querySelectorAll('button');
@@ -91,7 +91,6 @@ export function createSettings(ctx) {
 
   async function chooseFolder(event) {
     const button = event.currentTarget;
-    if (button.disabled) return;
     button.disabled = true;
     try {
       await enqueue(async () => {
@@ -123,7 +122,7 @@ export function createSettings(ctx) {
       });
     }
     $('#resetSettingsBtn').addEventListener('click', event => {
-      if (!resetting && !modal.isOpen(dialog)) modal.open(dialog, event.currentTarget, $('#cancelResetSettings'), closeResetSettings);
+      if (!resetting) modal.open(dialog, event.currentTarget, $('#cancelResetSettings'), closeResetSettings);
     });
     $('#cancelResetSettings').addEventListener('click', closeResetSettings);
     $('#closeResetSettings').addEventListener('click', closeResetSettings);

@@ -211,7 +211,7 @@ export function createDanmaku(ctx) {
     format.addEventListener('change', syncFormatControls);
     $('#chooseStudioXml').addEventListener('click', () => choose('xml'));
     $('#chooseStudioVideo').addEventListener('click', () => choose('video'));
-    $('#clearStudioVideo').addEventListener('click', () => setLocal(source.xml, undefined));
+    $('#clearStudioVideo').addEventListener('click', () => setLocal(source.xml));
     for (const key of styleFields) {
       const input = $('#' + key);
       input.addEventListener('input', () => {

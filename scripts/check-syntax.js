@@ -8,11 +8,10 @@ const root = path.resolve(__dirname, '..');
 const batchSize = Math.min(8, availableParallelism());
 const run = promisify(execFile);
 
-/** @returns {Generator<string>} */
 function* findScripts(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
-    if (entry.isDirectory() && entry.name !== 'node_modules') {
+    if (entry.isDirectory()) {
       yield* findScripts(file);
     } else if (entry.isFile() && /\.m?js$/.test(entry.name)) {
       yield file;

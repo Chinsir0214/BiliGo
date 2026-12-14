@@ -19,8 +19,7 @@ function mixinKeyFromUrls(imgUrl, subUrl) {
   if (!img || !sub) return null;
   const keys = img + sub;
   if (keys.length < 64) return null;
-  const mixin = MIXIN_KEY_ENC_TAB.map(index => keys[index]).join('').slice(0, 32);
-  return mixin.length === 32 ? mixin : null;
+  return MIXIN_KEY_ENC_TAB.slice(0, 32).map(index => keys[index]).join('');
 }
 
 function signWbiParams(params, mixinKey, nowSec = Math.floor(Date.now() / 1000)) {

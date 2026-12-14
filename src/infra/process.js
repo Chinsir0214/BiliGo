@@ -8,7 +8,7 @@ function killProcessTree(child, { spawnProcess = spawn, forceAfterMs = 1500 } = 
 
   const windows = process.platform === 'win32';
   const pid = Number.isSafeInteger(child.pid) && child.pid > 0 ? child.pid : null;
-  const delay = Number.isFinite(forceAfterMs) ? Math.max(0, forceAfterMs) : 1500;
+  const delay = Math.max(0, forceAfterMs);
   const stopped = new Promise(resolve => {
     let closed = false;
     let finished = false;
@@ -37,7 +37,7 @@ function killProcessTree(child, { spawnProcess = spawn, forceAfterMs = 1500 } = 
         catch { /* The process may have exited or have no separate process group. */ }
       }
       if (!closed && child.exitCode == null && child.signalCode == null) {
-        try { child.kill(signal); } catch { /* Process already gone. */ }
+        try { child.kill(signal); } catch {}
       }
     }
 

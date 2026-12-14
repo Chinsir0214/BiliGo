@@ -608,8 +608,6 @@ test('renderer DOM supports controls, dialogs, and download feedback', async t =
     });
   } finally {
     await new Promise(done => server.close(done));
-    if (resolve(profile).startsWith(resolve(tmpdir()) + sep) && profile.split(sep).at(-1).startsWith('biligo-select-test-')) {
-      await rm(profile, { recursive: true, force: true }).catch(() => {});
-    }
+    await rm(profile, { recursive: true, force: true }).catch(() => {});
   }
 });

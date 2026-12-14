@@ -20,6 +20,10 @@ function registerHandlers({
   checkForUpdates, shell, clipboard, dialog, getWindow
 }) {
   const chosenFiles = new Set();
+  const activeWindow = () => {
+    const win = getWindow();
+    return win && !win.isDestroyed() ? win : undefined;
+  };
 
   function handle(channel, fn) {
     ipcMain.handle(channel, (event, ...args) => {
@@ -87,8 +91,7 @@ function registerHandlers({
   handle('danmaku:choose-file', async kind => {
     if (kind !== 'xml' && kind !== 'video') throw new TypeError('弹幕输入类型无效');
     const xml = kind === 'xml';
-    const win = getWindow();
-    const result = await dialog.showOpenDialog(win && !win.isDestroyed() ? win : undefined, {
+    const result = await dialog.showOpenDialog(activeWindow(), {
       title: xml ? '选择弹幕 XML' : '选择视频文件',
       properties: ['openFile'],
       filters: [xml ? { name: '弹幕 XML', extensions: ['xml'] } : { name: '视频', extensions: ['mp4', 'mkv', 'webm', 'mov'] }]
@@ -125,8 +128,7 @@ function registerHandlers({
   handle('settings:set', changes => downloads.setSettings(changes));
   handle('settings:reset', () => downloads.resetSettings());
   handle('settings:chooseDir', async () => {
-    const win = getWindow();
-    const result = await dialog.showOpenDialog(win && !win.isDestroyed() ? win : undefined,
+    const result = await dialog.showOpenDialog(activeWindow(),
       { properties: ['openDirectory', 'createDirectory'] });
     if (result.canceled || !result.filePaths[0]) return null;
     return downloads.setSettings({ downloadDir: result.filePaths[0] }).downloadDir;

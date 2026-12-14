@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
-const { DOWNLOAD_DEFAULTS, AUDIO_FORMATS, CONTAINER_FORMATS, normalizeVideoQuality } = require('./constants');
-const { getMediaCapabilities, parseRetryCount, normalizeContentModes, normalizeFragmentThreads } = require('./options');
+const { DOWNLOAD_DEFAULTS, AUDIO_FORMATS, CONTAINER_FORMATS } = require('./constants');
+const { getMediaCapabilities, parseRetryCount, normalizeContentModes, normalizeFragmentThreads, normalizeVideoQuality } = require('./options');
 
 const PERSISTED_TASK_FIELDS = [
   'id', 'url', 'urls', 'itemTitles', 'title', 'thumbnail', 'folderName', 'resourceType',
@@ -48,8 +48,4 @@ function serializeTaskForQueue(task) {
   return Object.fromEntries(PERSISTED_TASK_FIELDS.map(field => [field, task[field]]));
 }
 
-function taskError(code, message, cause) {
-  return Object.assign(new Error(message, { cause }), { code });
-}
-
-module.exports = { taskError, createDownloadTask, serializeTaskForQueue };
+module.exports = { createDownloadTask, serializeTaskForQueue };

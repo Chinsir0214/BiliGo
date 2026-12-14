@@ -1,3 +1,5 @@
+const { readDanmakuComments } = require('./xml-to-ass');
+
 const BAS_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 const BAS_ID = /^[\p{L}_$][\p{L}\p{N}_$-]*$/u;
 const BAS_PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\-\s]+$/;
@@ -221,8 +223,6 @@ function parseBas(source) {
   }
   return elements;
 }
-
-// BAS timeline
 
 const basColors = new Set(['color', 'textColor', 'fillColor', 'borderColor']);
 const basLengths = new Set(['x', 'y', 'width', 'height', 'fontSize', 'borderWidth']);
@@ -449,9 +449,6 @@ function evaluateBas(compiled, timeSec, width = 1920, height = 1080) {
   // Stable sorting retains declaration order across and within scripts at the same z-index.
   return drawList.sort((a, b) => a.zIndex - b.zIndex);
 }
-
-// BAS XML interface
-const { readDanmakuComments } = require('./xml-to-ass');
 
 function extractBasComments(xml) {
   const entries = [];

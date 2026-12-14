@@ -39,13 +39,11 @@ export function createUpdater({ $, api, window, toast }) {
     };
     // A minimized window may never report a contentful paint.
     const fallback = window.setTimeout(run, 10000);
-    if (!window.PerformanceObserver?.supportedEntryTypes.includes('paint')) return;
     observer = new window.PerformanceObserver(entries => {
       if (!entries.getEntriesByName('first-contentful-paint').length) return;
       observer.disconnect();
       window.clearTimeout(fallback);
-      if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 2000 });
-      else window.setTimeout(run, 0);
+      window.requestIdleCallback(run, { timeout: 2000 });
     });
     observer.observe({ type: 'paint', buffered: true });
   }

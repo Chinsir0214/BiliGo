@@ -1,13 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { PassThrough, Writable } = require('node:stream');
 const { createDanmakuService } = require('../src/services/danmaku-service');
 const { createTaskWorkspace } = require('../src/download/file-workspace');
 const { xmlToAss } = require('../src/danmaku/xml-to-ass');
+const { createTempDir } = require('./helpers/test-env');
 
 const sourceXml = '<i><d p="1,1,25,16777215,0,0,abc,1">测试弹幕</d></i>';
 const style = { displayArea: 0.25, fontSize: 54, opacity: 0.6, scrollDuration: 6 };
@@ -19,8 +19,7 @@ const metadata = [
 ].join('\n');
 
 function setup(t, { ext = 'mp4', probe = metadata, render, xmlText = sourceXml, createBasRenderer, rawWrite } = {}) {
-  const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'biligo-danmaku-test-'));
-  t.after(() => fs.rmSync(outputDir, { recursive: true, force: true }));
+  const outputDir = createTempDir(t, 'biligo-danmaku-test-');
   const xml = path.join(outputDir, '弹幕.xml');
   const video = path.join(outputDir, `片 段 [1]'.${ext}`);
   fs.writeFileSync(xml, xmlText);

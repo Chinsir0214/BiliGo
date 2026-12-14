@@ -33,13 +33,6 @@ ctx.auth = createAuth(ctx);
 ctx.settings = createSettings(ctx);
 ctx.updater = createUpdater(ctx);
 
-for (const icon of $$('[data-icon]')) {
-  if (icon instanceof HTMLElement) {
-    const source = new URL(`../assets/fluent/${icon.dataset.icon}.svg`, import.meta.url);
-    icon.style.setProperty('--icon-image', `url("${source.href}")`);
-  }
-}
-
 ctx.modal.bind();
 ctx.selects.bind();
 ctx.tasks.bind();

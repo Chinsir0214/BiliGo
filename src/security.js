@@ -1,21 +1,34 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { isAllowedBilibiliInputUrl } = require('./download/options');
+
+function parseUrl(value) {
+  try { return new URL(String(value || '')); }
+  catch { throw new Error('链接格式无效'); }
+}
+
+function isAllowedBilibiliHost(host) {
+  return host === 'b23.tv' || host === 'bilibili.com' || host.endsWith('.bilibili.com');
+}
+
+function isSafeHttpsString(value, parsed) {
+  return typeof value === 'string' && parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+}
 
 function assertBilibiliUrl(value) {
-  let parsed;
-  try { parsed = new URL(String(value || '')); } catch (_) { throw new Error('链接格式无效'); }
-  if (!isAllowedBilibiliInputUrl(value)) throw new Error('只支持 HTTPS Bilibili 链接');
+  const parsed = parseUrl(value);
+  if (!isSafeHttpsString(value, parsed) || !isAllowedBilibiliHost(parsed.hostname.toLowerCase())) {
+    throw new Error('只支持 HTTPS Bilibili 链接');
+  }
   return parsed.toString();
 }
 
 function assertExternalUrl(value) {
-  let parsed;
-  try { parsed = new URL(String(value || '')); } catch (_) { throw new Error('链接格式无效'); }
+  const parsed = parseUrl(value);
   const host = parsed.hostname.toLowerCase();
-  const bilibili = isAllowedBilibiliInputUrl(value);
   const releasePage = host === 'github.com' && /^\/Chinsir0214\/BiliGo(?:\/|$)/i.test(parsed.pathname);
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || (!bilibili && !releasePage)) throw new Error('不允许打开该外部链接');
+  if (!isSafeHttpsString(value, parsed) || (!isAllowedBilibiliHost(host) && !releasePage)) {
+    throw new Error('不允许打开该外部链接');
+  }
   return parsed.toString();
 }
 
