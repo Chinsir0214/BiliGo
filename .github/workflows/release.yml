@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify tag matches package.json version
+        shell: pwsh
+        run: |
+          $pkg = Get-Content -Raw -Path package.json | ConvertFrom-Json
+          $expected = "v$($pkg.version)"
+          if ($env:GITHUB_REF_NAME -cne $expected) {
+            Write-Error "Tag '$env:GITHUB_REF_NAME' does not match package.json version '$expected'."
+            exit 1
+          }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: tools/
+          key: tools-win32-x64-${{ hashFiles('tools/tool-versions.json') }}
+      - name: Restore the checked-in checksum manifest
+        run: git restore --source=HEAD -- tools/tool-versions.json
+      - name: Fetch and verify bundled tools
+        shell: pwsh
+        run: ./scripts/fetch-tools.ps1
+      - run: npm run check
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build unpacked Windows app
+        run: npx --no-install electron-builder --win --dir
+      - name: Verify packaged tool hashes
+        shell: pwsh
+        run: ./scripts/fetch-tools.ps1 -VerifyOnly -ToolsDirectory ./release/win-unpacked/resources/tools
+      - name: Package and publish Windows release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx --no-install electron-builder --win --prepackaged release/win-unpacked --publish always
+      - name: Update GitHub Release notes from CHANGELOG.md
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          $changelog = (Get-Content -Raw -Encoding utf8 -Path CHANGELOG.md) -replace "`r`n", "`n"
+          $pattern = "(?ms)^## $([regex]::Escape($version))[ \t]*\n(.*?)(?=^## |\z)"
+          if ($changelog -match $pattern) {
+            $notes = $Matches[1].Trim()
+            if ($notes) {
+              $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+              Set-Content -Path $notesFile -Value $notes -Encoding utf8NoBOM
+              gh release edit $env:GITHUB_REF_NAME --notes-file $notesFile
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          } else {
+            Write-Warning "No CHANGELOG.md entry found for $version; skipping release notes update."
+          }
