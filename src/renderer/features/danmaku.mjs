@@ -13,6 +13,8 @@ export function createDanmaku(ctx) {
   const hint = $('#studioPreviewHint');
   const progress = $('#studioProgress');
   const cancel = $('#studioCancel');
+  /** @type {HTMLDetailsElement} */
+  const advanced = $('.studio-advanced');
   const styleFields = ['displayArea', 'fontSize', 'opacity', 'scrollDuration'];
   let records = [];
   let source = { xml: undefined, video: undefined };
@@ -26,9 +28,28 @@ export function createDanmaku(ctx) {
   let outputDir;
   let outputFolderRequest;
 
+  /**
+   * @returns {{ xml?: string, video?: string, style: {
+   *   displayArea: number, fontSize: number, opacity: number, scrollDuration: number,
+   *   preventShade: boolean, allowOverlap: boolean, mergeDuplicates: boolean,
+   *   speedMode: 'fixed' | 'auto', maxDensity: number, blockedTypes: string[]
+   * } }}
+   */
   function request() {
-    const style = Object.fromEntries(styleFields.map(key => [key, Number($('#' + key).value)]));
-    return { ...source, style };
+    /** @type {NodeListOf<HTMLInputElement>} */
+    const blocked = advanced.querySelectorAll('input[name="blockedTypes"]:checked');
+    return { ...source, style: {
+      displayArea: Number($('#displayArea').value),
+      fontSize: Number($('#fontSize').value),
+      opacity: Number($('#opacity').value),
+      scrollDuration: Number($('#scrollDuration').value),
+      preventShade: $('#preventShade').checked,
+      allowOverlap: $('#allowOverlap').checked,
+      mergeDuplicates: $('#mergeDuplicates').checked,
+      speedMode: $('#autoSpeed').checked ? 'auto' : 'fixed',
+      maxDensity: Number($('input[name="maxDensity"]:checked').value),
+      blockedTypes: Array.from(blocked, input => input.value)
+    } };
   }
 
   function syncActions() {
@@ -212,6 +233,10 @@ export function createDanmaku(ctx) {
     $('#chooseStudioXml').addEventListener('click', () => choose('xml'));
     $('#chooseStudioVideo').addEventListener('click', () => choose('video'));
     $('#clearStudioVideo').addEventListener('click', () => setLocal(source.xml));
+    advanced.addEventListener('change', () => {
+      $('#scrollDuration').disabled = $('#autoSpeed').checked;
+      schedulePreview();
+    });
     for (const key of styleFields) {
       const input = $('#' + key);
       input.addEventListener('input', () => {

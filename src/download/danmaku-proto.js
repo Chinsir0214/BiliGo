@@ -97,15 +97,23 @@ function compareBigInt(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function compareIds(a, b) {
+  const x = String(a.id || a.idStr || 0);
+  const y = String(b.id || b.idStr || 0);
+  const xn = /^\d+$/.test(x), yn = /^\d+$/.test(y);
+  if (xn !== yn) return xn ? -1 : 1;
+  return (xn ? x.length - y.length : 0) || compareBigInt(x, y);
+}
+
 function serializeDanmakuXml({ cid, state = 0, elems, maxBytes }) {
   const seen = new Set();
   const sorted = elems.filter(elem => {
     const key = elem.idStr || (elem.id !== 0n ? elem.id.toString() :
-      `${elem.progress}:${elem.mode}:${elem.ctime}:${elem.midHash}:${elem.content}`);
+      JSON.stringify([elem.progress, elem.mode, String(elem.ctime), elem.midHash, elem.content, elem.color, elem.fontsize, elem.pool]));
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
-  }).sort((a, b) => a.progress - b.progress || compareBigInt(a.id, b.id) || compareBigInt(a.ctime, b.ctime));
+  }).sort((a, b) => a.progress - b.progress || compareIds(a, b) || compareBigInt(a.ctime, b.ctime));
 
   const parts = [];
   let size = 0;
@@ -115,12 +123,13 @@ function serializeDanmakuXml({ cid, state = 0, elems, maxBytes }) {
     parts.push(xml);
   }
   append('<?xml version="1.0" encoding="UTF-8"?><i><chatserver>chat.bilibili.com</chatserver>' +
-    `<chatid>${xmlText(cid)}</chatid><mission>0</mission><maxlimit>${elems.length}</maxlimit>` +
+    `<chatid>${xmlText(cid)}</chatid><mission>0</mission><maxlimit>${sorted.length}</maxlimit>` +
     `<state>${xmlText(state)}</state><real_name>0</real_name><source>k-v</source>`);
   for (const elem of sorted) {
     const p = [elem.progress / 1000, elem.mode, elem.fontsize, elem.color >>> 0, elem.ctime, elem.pool,
       safeAttr(elem.midHash), safeAttr(elem.idStr || elem.id), elem.weight].join(',');
-    append(`<d p="${p}">${xmlText(elem.content)}</d>`);
+    const attr = elem.attr | 0;
+    append(`<d p="${p}"${attr ? ` attr="${attr}"` : ''}>${xmlText(elem.content)}</d>`);
   }
   append('</i>');
   return Buffer.from(parts.join(''), 'utf8');

@@ -63,11 +63,32 @@ function registerHandlers({
     const { style = {} } = request;
     if (!style || typeof style !== 'object' || Array.isArray(style)) throw new TypeError('弹幕样式无效');
     const options = {};
-    for (const [key, min, max] of [['displayArea', 0.25, 1], ['fontSize', 24, 64], ['opacity', 0.1, 1], ['scrollDuration', 6, 14]]) {
+    for (const [key, min, max] of [['displayArea', 0.25, 1], ['fontSize', 24, 64], ['opacity', 0.1, 1], ['scrollDuration', 6, 14], ['speedFactor', 0.4, 1.6]]) {
       const value = style[key];
       if (value === undefined) continue;
       if (!Number.isFinite(value) || value < min || value > max) throw new TypeError('弹幕样式参数无效：' + key);
       options[key] = value;
+    }
+    for (const key of ['preventShade', 'allowOverlap', 'mergeDuplicates']) {
+      if (style[key] === undefined) continue;
+      if (typeof style[key] !== 'boolean') throw new TypeError('弹幕样式参数无效：' + key);
+      options[key] = style[key];
+    }
+    const { maxDensity, speedMode, blockedTypes } = style;
+    if (maxDensity !== undefined) {
+      if (!Number.isInteger(maxDensity) || maxDensity < 0 || maxDensity > 500) throw new TypeError('弹幕样式参数无效：maxDensity');
+      options.maxDensity = maxDensity;
+    }
+    if (speedMode !== undefined) {
+      if (!['fixed', 'auto'].includes(speedMode)) throw new TypeError('弹幕样式参数无效：speedMode');
+      options.speedMode = speedMode;
+    }
+    if (blockedTypes !== undefined) {
+      const allowed = ['scroll', 'top', 'bottom', 'reverse', 'color', 'special'];
+      if (!Array.isArray(blockedTypes) || Array.from(blockedTypes).some(type => !allowed.includes(type))) {
+        throw new TypeError('弹幕样式参数无效：blockedTypes');
+      }
+      options.blockedTypes = [...new Set(blockedTypes)];
     }
     return { xml, video, outputDir: path.dirname(needsVideo ? video : xml), style: options };
   }

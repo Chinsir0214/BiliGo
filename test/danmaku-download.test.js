@@ -72,6 +72,7 @@ test('uses the top-level cid for single videos and a listed P1 without a cid', a
   for (const data of [{ cid: 60521536 }, { cid: 60521536, pages: [{ page: 1 }] }]) {
     const harness = createHarness({ body: Buffer.from(xml), data });
     await harness.downloadDanmaku(`${videoUrl}?p=1`, '测试弹幕', 'stage');
+    assert.equal(harness.requests[0].options.headers.Referer, 'https://www.bilibili.com/');
     assert.equal(harness.requests[0].url, 'https://api.bilibili.com/x/v1/dm/list.so?oid=60521536');
     assert.equal(harness.viewRequests[0].url, 'https://api.bilibili.com/x/web-interface/view?aid=34547179');
   }
@@ -321,7 +322,7 @@ test('downloads signed protobuf segments concurrently and writes sorted, dedupli
   assert.equal(peak, 3);
   assert.equal(harness.navRequests.length, 1);
   const [view, ...parts] = harness.requests;
-  assert.equal(view.endpoint.pathname, '/x/v2/dm/wbi/web/view');
+  assert.equal(view.endpoint.pathname, '/x/v2/dm/web/view');
   assert.equal(view.endpoint.searchParams.get('pid'), '34547179');
   assert.deepEqual(parts.map(part => part.endpoint.searchParams.get('segment_index')).sort(), ['1', '2', '3', '4']);
   assert.ok(parts.every(part => part.endpoint.pathname === '/x/v2/dm/wbi/web/seg.so'));
@@ -389,7 +390,7 @@ test('refreshes a rejected WBI key once and retries the affected view or segment
     await harness.downloadDanmaku(videoUrl, 'retry', 'stage');
     assert.equal(harness.navRequests.length, 2);
     assert.equal(attempts.length, 2);
-    for (const endpoint of attempts) assert.equal(endpoint.pathname, '/x/v2/dm/wbi/web/' + target);
+    for (const endpoint of attempts) assert.equal(endpoint.pathname, target === 'view' ? '/x/v2/dm/web/view' : '/x/v2/dm/wbi/web/' + target);
     assert.notEqual(attempts[0].searchParams.get('w_rid'), attempts[1].searchParams.get('w_rid'));
     assert.equal(harness.requests.length, 3);
     assert.match(harness.writes[0][1], />retry<\/d>/);
@@ -460,7 +461,7 @@ test('accepts empty or whitespace-padded success statuses and blank content enco
     }) });
     await harness.downloadDanmaku(videoUrl, 'status', 'stage');
     assert.deepEqual(harness.requests.map(({ endpoint }) => endpoint.pathname),
-      ['/x/v2/dm/wbi/web/view', '/x/v2/dm/wbi/web/seg.so']);
+      ['/x/v2/dm/web/view', '/x/v2/dm/wbi/web/seg.so']);
     assert.equal(harness.writes.length, 1);
     assert.match(harness.writes[0][1], />valid<\/d>/);
   }
@@ -476,7 +477,7 @@ test('cancelling a segment request rejects without downloading fallback XML or w
     return Buffer.alloc(0);
   } });
   await assert.rejects(harness.downloadDanmaku(videoUrl, '取消', 'stage', controller.signal), error => error === reason);
-  assert.deepEqual(harness.requests.map(({ endpoint }) => endpoint.pathname), ['/x/v2/dm/wbi/web/view', '/x/v2/dm/wbi/web/seg.so']);
+  assert.deepEqual(harness.requests.map(({ endpoint }) => endpoint.pathname), ['/x/v2/dm/web/view', '/x/v2/dm/wbi/web/seg.so']);
   assert.equal(harness.writes.length, 0);
 });
 
@@ -495,7 +496,7 @@ test('rejects oversized accumulated segments and serialized XML without fetching
 });
 
 test('merges credential-free special CDN packages into XML and compiles their BAS text', async () => {
-  const urls = ['https://i0.hdslb.com/bfs/dm/text.bin', '//i1.hdslb.com/bfs/dm/path.bin',
+  const urls = ['https://i0.hdslb.com/bfs/dm/text.bin', '//i1.hdslb.com/bfs/dm/sub/dir/path.bin',
     'http://I0.HDSLB.COM/bfs/dm/text.bin#duplicate', 'http://s2.hdslb.com/bfs/dm/empty.bin?version=1'];
   const bas = 'def text caption { content = "BAS text" }';
   const harness = createProtoHarness({ respond: endpoint => {
@@ -545,13 +546,14 @@ test('skips special package URLs outside the CDN authority and path allowlist', 
     'https://i0.hdslb.com/bfs/dm/../secret.bin', 'https://user:pass@i0.hdslb.com/bfs/dm/a.bin',
     'https://i0.hdslb.com/bfs/dm/sub/../a.bin', 'https://i0.hdslb.com:443/bfs/dm/a.bin',
     'http://i0.hdslb.com:80/bfs/dm/a.bin', 'https://i0.hdslb.com/bfs/dm/a..b.bin',
-    'ftp://i0.hdslb.com/bfs/dm/a.bin', 'https://i0.hdslb.com/bfs/dm/file.txt'
+    'ftp://i0.hdslb.com/bfs/dm/a.bin', 'https://i0.hdslb.com/bfs/dm/file.txt',
+    'https://i0.hdslb.com/BFS/DM/foo.bin'
   ];
   const harness = createProtoHarness({ respond: endpoint => endpoint.pathname.endsWith('/view')
     ? protoView(1, urls) : protoElement(1, 0, 1, 'regular') });
   await harness.downloadDanmaku(videoUrl, 'restricted', 'stage');
   assert.deepEqual(harness.requests.map(({ endpoint }) => endpoint.pathname),
-    ['/x/v2/dm/wbi/web/view', '/x/v2/dm/wbi/web/seg.so']);
+    ['/x/v2/dm/web/view', '/x/v2/dm/wbi/web/seg.so']);
   assert.match(harness.writes[0][1], />regular<\/d>/);
 });
 
@@ -611,4 +613,28 @@ test('propagates cancellation of a CDN request without fetching later packages o
   await assert.rejects(harness.downloadDanmaku(videoUrl, 'cancel', 'stage', controller.signal), error => error === reason);
   assert.deepEqual(harness.requests.slice(2).map(({ endpoint }) => endpoint.href), [urls[0]]);
   assert.equal(harness.writes.length, 0);
+});
+
+test('keeps whitespace-sized protobuf elements under generic MIME types across 101 segments', async () => {
+  const harness = createProtoHarness({ respond: endpoint => {
+    if (endpoint.pathname.endsWith('/view')) return protoView(101);
+    const id = Number(endpoint.searchParams.get('segment_index'));
+    return { body: protoElement(id, 0, 1, 'x'.repeat(id % 2 ? 22 : 1)), headers: { 'content-type': 'text/plain' } };
+  } });
+  await harness.downloadDanmaku(videoUrl, 'long', 'stage');
+  assert.match(harness.writes[0][1], /<maxlimit>101<\/maxlimit>/);
+});
+
+test('fetches and decodes uppercase .BIN special CDN URLs', async () => {
+  const url = 'https://i0.hdslb.com/bfs/dm/SPECIAL.BIN';
+  const bas = 'def text caption { content = "upper" }';
+  const harness = createProtoHarness({ respond: endpoint => {
+    if (endpoint.pathname.endsWith('/view')) return protoView(1, [url]);
+    if (endpoint.pathname.endsWith('/seg.so')) return protoElement(1, 0, 1, 'regular');
+    return protoElement(2, 20, 9, bas);
+  } });
+  await harness.downloadDanmaku(videoUrl, 'upper-bin', 'stage');
+  assert.deepEqual(harness.requests.slice(2).map(({ endpoint }) => endpoint.href), [url]);
+  assert.equal(harness.writes.length, 1);
+  assert.match(harness.writes[0][1], />regular<\/d>.*>def text caption \{ content = "upper" \}<\/d>/);
 });

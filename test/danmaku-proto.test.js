@@ -33,7 +33,7 @@ test('caches logged-out WBI keys until invalidation or expiry and retries invali
     requestJson: async (url, headers, options) => {
       assert.equal(url, nav);
       assert.deepEqual(headers, { Referer: 'https://www.bilibili.com/', Cookie: 'session=1' });
-      assert.equal(options.signal, signal);
+      assert.ok(options.signal instanceof AbortSignal && !options.signal.aborted);
       calls++;
       return calls === 1 ? { code: -1 } : { code: -101, data: { wbi_img: { img_url: imgUrl, sub_url: subUrl } } };
     }
@@ -118,7 +118,7 @@ test('deduplicates segment boundaries and stably orders equal times using exact 
   const xml = serializeDanmakuXml({ cid: 123, state: 2, elems }).toString('utf8');
   assert.deepEqual([...xml.matchAll(/<d p="[^"]+">([^<]+)<\/d>/g)].map(m => m[1]),
     ['first', 'hash fallback', 'c', 'a', 'tie', 'b']);
-  assert.ok(xml.includes('<chatid>123</chatid><mission>0</mission><maxlimit>9</maxlimit><state>2</state>'));
+  assert.ok(xml.includes('<chatid>123</chatid><mission>0</mission><maxlimit>6</maxlimit><state>2</state>'));
   assert.ok(xml.includes('0.5,1,0,0,0,0,,9007199254740994,0'));
 });
 
@@ -149,4 +149,43 @@ test('carries reverse and advanced positioned, rotated and path comments from th
   assert.match(events[1], /^Dialogue: 1,.*\\pos\(10,20\).*\\frz-45\b.*\}position$/);
   assert.match(events[2], /\\move\(10,10,40,10\).*\}path$/);
   assert.match(events[3], /\\move\(40,10,40,50\).*\}path$/);
+});
+
+test('preserves nonzero attr, sorts string IDs numerically and distinguishes anonymous styles', () => {
+  const elem = { ...emptyElem, content: 'same' };
+  const xml = serializeDanmakuXml({ cid: 1, elems: [
+    { ...elem, idStr: '10' }, { ...elem, idStr: '2', attr: 5 },
+    elem, { ...elem, color: 1 }, { ...elem, pool: 1 }, { ...elem, fontsize: 1 }
+  ] }).toString();
+  assert.match(xml, /<maxlimit>6<\/maxlimit>/);
+  assert.match(xml, /,,2,0" attr="5">same<\/d><d p="[^"]+,,10,0">/);
+});
+
+test('coalesces WBI requests and retries after a shared rejection', async () => {
+  let attempts = 0;
+  const signer = createWbiSigner({ cookieHeader: () => '', requestJson: async () => {
+    if (++attempts === 1) throw new Error('offline');
+    return { data: { wbi_img: { img_url: imgUrl, sub_url: subUrl } } };
+  } });
+  const pair = () => Promise.all([signer.getMixinKey(), signer.getMixinKey()]);
+  await assert.rejects(pair(), /offline/);
+  assert.deepEqual(await pair(), [mixin, mixin]);
+  assert.equal(attempts, 2);
+});
+
+test('cancelling one WBI waiter leaves the request alive until the last waiter exits', async () => {
+  const first = new AbortController(), second = new AbortController();
+  const requests = [];
+  const signer = createWbiSigner({ cookieHeader: () => '', requestJson: (_, __, { signal }) => {
+    requests.push(signal);
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  } });
+  const a = signer.getMixinKey(first.signal), b = signer.getMixinKey(second.signal);
+  first.abort();
+  await assert.rejects(a, { name: 'AbortError' });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].aborted, false);
+  second.abort();
+  await assert.rejects(b, { name: 'AbortError' });
+  assert.equal(requests[0].aborted, true);
 });

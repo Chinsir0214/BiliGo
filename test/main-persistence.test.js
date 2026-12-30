@@ -634,12 +634,17 @@ test('danmaku IPC validates sources, styles and time and determines its own outp
   for (const smoothFps of [null, 1, 30, 59.94, 144, NaN, 'false', '60', '120']) {
     assert.throws(() => fixture.invoke('danmaku:render-video', { xml, video, format: 'mp4', smoothFps }), TypeError);
   }
-  for (const style of [{ opacity: NaN }, { scrollDuration: 15 }, { displayArea: -1 }, { fontSize: '40' }]) {
+  for (const style of [{ opacity: NaN }, { scrollDuration: 15 }, { displayArea: -1 }, { fontSize: '40' },
+    { preventShade: 1 }, { allowOverlap: null }, { mergeDuplicates: 'false' }, { speedMode: 'slow' },
+    { speedFactor: Infinity }, { speedFactor: 0.39 }, { speedFactor: 1.61 }, { maxDensity: 501 }, { maxDensity: 1.5 },
+    { blockedTypes: 'top' }, { blockedTypes: ['unknown'] }, { blockedTypes: [['top']] }]) {
     assert.throws(() => fixture.invoke('danmaku:preview', { xml, style }), /样式参数无效/);
   }
   assert.throws(() => fixture.invoke('danmaku:preview', { xml, time: Infinity }), /预览时间无效/);
-  const style = { opacity: 0.5, fontSize: 32, scrollDuration: 7, displayArea: 0.75 };
-  fixture.invoke('danmaku:render-video', { xml, video, format: 'mkv', style: { ...style, width: 1 }, outputDir: '/elsewhere' });
+  const style = { opacity: 0.5, fontSize: 32, scrollDuration: 7, displayArea: 0.75,
+    preventShade: true, allowOverlap: false, mergeDuplicates: true, speedMode: 'auto', speedFactor: 1.6,
+    maxDensity: 500, blockedTypes: ['top', 'scroll'] };
+  fixture.invoke('danmaku:render-video', { xml, video, format: 'mkv', style: { ...style, width: 1, blockedTypes: ['top', 'scroll', 'top'] }, outputDir: '/elsewhere' });
   assert.deepEqual(renderVideo.mock.calls[0].arguments, [{ xml, video, format: 'mkv', smoothFps: undefined, style, outputDir: videos }]);
   for (const smoothFps of [true, false, 60, 120]) {
     fixture.invoke('danmaku:render-video', { xml, video, format: 'mp4', smoothFps });

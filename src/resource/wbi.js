@@ -34,12 +34,39 @@ function signWbiParams(params, mixinKey, nowSec = Math.floor(Date.now() / 1000))
 
 function createWbiSigner({ requestJson, cookieHeader, ttlMs = 30 * 60 * 1000, now = Date.now }) {
   const url = 'https://api.bilibili.com/x/web-interface/nav';
-  let cache, generation = 0;
+  let cache, pending, generation = 0;
 
   async function getMixinKey(signal) {
     signal?.throwIfAborted();
     if (cache && now() < cache.expires) return cache.key;
-    const version = generation;
+    if (!pending) {
+      const work = { controller: new AbortController(), waiters: 0 };
+      work.promise = fetchKey(work.controller.signal, generation).finally(() => {
+        if (pending === work) pending = undefined;
+      });
+      pending = work;
+    }
+    // The nav request belongs to all downloads waiting for this key.
+    const work = pending;
+    work.waiters++;
+    let onAbort;
+    try {
+      if (!signal) return await work.promise;
+      const cancelled = new Promise((_, reject) => {
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+      return await Promise.race([work.promise, cancelled]);
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+      if (--work.waiters === 0 && signal?.aborted) {
+        if (pending === work) pending = undefined;
+        work.controller.abort(signal.reason);
+      }
+    }
+  }
+
+  async function fetchKey(signal, version) {
     const headers = { Referer: 'https://www.bilibili.com/' };
     const cookie = cookieHeader(url);
     if (cookie) headers.Cookie = cookie;
@@ -53,6 +80,7 @@ function createWbiSigner({ requestJson, cookieHeader, ttlMs = 30 * 60 * 1000, no
 
   function invalidate() {
     generation++;
+    pending = undefined;
     cache = undefined;
   }
 

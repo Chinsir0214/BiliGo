@@ -19,7 +19,7 @@ function normalizeSpecialDmUrl(raw) {
   if (location[1].toLowerCase() !== url.hostname || location[2] !== url.pathname) return null;
   if (url.protocol !== 'https:' || url.username || url.password || url.port ||
       !/^[is]\d+\.hdslb\.com$/i.test(url.hostname) ||
-      !/^\/bfs\/dm\/[A-Za-z0-9._-]+\.bin$/.test(url.pathname) || url.pathname.includes('..')) return null;
+      !/^\/bfs\/dm\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.[Bb][Ii][Nn]$/.test(url.pathname) || url.pathname.includes('..')) return null;
   url.hash = '';
   return url.href;
 }
@@ -46,19 +46,27 @@ function protobufBody(body, headers, maxBytes, route, countBytes) {
   const errors = [headers['bili-status-code'], headers['grpc-status']]
     .map(value => String(value ?? '').trim()).filter(value => value && value !== '0').map(Number);
   const status = errors.includes(-352) ? -352 : errors[0];
-  if (!body.length && status == null) return body;
-  const textType = /json|text/i.test(headers['content-type'] || '');
+  const textType = /^(?:application\/json|text\/html)(?:\s*;|$)/i.test(headers['content-type'] || '');
   const first = body.find(byte => byte !== 32 && (byte < 9 || byte > 13));
   if (status != null || textType || first === 0x7b || first === 0x3c) {
+    if (status == null && !textType) {
+      try {
+        (route === 'view' ? decodeDmWebView : decodeDmSeg)(body);
+        return body;
+      } catch {
+        // Whitespace, '<' and '{' can also be valid protobuf bytes.
+      }
+    }
     let apiCode = status;
     try {
-      const { code } = JSON.parse(body.toString('utf8').trim());
-      if (code != null && (status == null || Number(code) === -352)) apiCode = Number(code);
+      const source = new TextDecoder('utf-8', { fatal: true }).decode(body).trimStart();
+      if (!/^<(?:!doctype\s+html|[a-z][\w:-]*\b)/i.test(source)) {
+        const { code } = JSON.parse(source);
+        if (code == null && status == null && !textType) return body;
+        if (code != null && (status == null || Number(code) === -352)) apiCode = Number(code);
+      }
     } catch {
-      // A segment can start with field tag 0x0a and element length 60 ('<') or 123 ('{').
-      // In that case let the wire decoder validate the complete message.
-      if (route === 'seg.so' && status == null && !textType && body[0] === 0x0a &&
-          body[1] === first && body.length >= 2 + first) return body;
+      if (status == null && !textType) return body;
     }
     throw Object.assign(new Error('弹幕接口响应异常'), { apiCode });
   }
@@ -87,7 +95,7 @@ function createDanmakuDownloader({
   async function requestProtobuf(route, params, key, signal) {
     signal.throwIfAborted();
     const query = key ? signWbiParams(params, key) : new URLSearchParams(params).toString();
-    const endpoint = `https://api.bilibili.com/x/v2/dm/${key ? 'wbi/' : ''}web/${route}?${query}`;
+    const endpoint = `https://api.bilibili.com/x/v2/dm/${key && route !== 'view' ? 'wbi/' : ''}web/${route}?${query}`;
     const headers = { Referer: 'https://www.bilibili.com/', Origin: 'https://www.bilibili.com', 'Accept-Encoding': 'gzip, deflate' };
     const cookie = cookieHeader(endpoint);
     if (cookie) headers.Cookie = cookie;
@@ -123,7 +131,7 @@ function createDanmakuDownloader({
     const view = decodeDmWebView(await fetchRoute('view', params, signal));
     const pageSize = view.pageSize > 0 ? view.pageSize : 360000;
     const estimated = durationSec > 0 ? Math.ceil(durationSec * 1000 / pageSize) : 1;
-    const total = Math.min(100, Math.max(1, view.total > 0 ? view.total : estimated));
+    const total = Math.min(500, Math.max(1, view.total > 0 ? view.total : estimated));
     const stop = new AbortController();
     const segmentSignal = AbortSignal.any([signal, stop.signal]);
     const segments = [];
@@ -180,7 +188,7 @@ function createDanmakuDownloader({
 
   async function downloadLegacy(cid, signal) {
     const endpoint = `https://api.bilibili.com/x/v1/dm/list.so?oid=${cid}`;
-    const headers = { 'Accept-Encoding': 'gzip, deflate' };
+    const headers = { Referer: 'https://www.bilibili.com/', 'Accept-Encoding': 'gzip, deflate' };
     const cookie = cookieHeader(endpoint);
     if (cookie) headers.Cookie = cookie;
     const { body, headers: responseHeaders } = await httpClient.requestBufferWithHeaders(endpoint, headers, {

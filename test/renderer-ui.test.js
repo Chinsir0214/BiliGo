@@ -266,6 +266,10 @@ async function runBrowserProbes() {
     await waitFor(() => previews.length === 2, 'adjusted preview missing');
     const debounced = previews[1].data.style.fontSize === 48 && previews[1].data.time === 12;
     adjust(time, 15);
+    const panel = $('.studio-controls > details.studio-advanced');
+    const summary = panel.querySelector('summary').getBoundingClientRect();
+    const collapsed = !panel.open && summary.height > 0 && summary.top >= controls.top
+      && summary.bottom <= controls.bottom && summary.bottom <= innerHeight;
     previews[1].reject(new Error('superseded'));
     await waitFor(() => previews.length === 3, 'latest preview missing');
     const staleIgnored = !canvas.hidden && frameBox.dataset.state === 'loading' && !hint.hidden && previews[2].data.time === 15;
@@ -417,8 +421,16 @@ async function runBrowserProbes() {
     previews[5].resolve({ ...frame, hasBas: true });
     await waitFor(() => frameBox.dataset.state === 'ready', 'cleared video frame missing', () => fetch('/probe.js', { method: 'HEAD', cache: 'no-store' }));
     const basClearedHint = !exportHint.hidden && exportHint.textContent === '选择视频后可合成 MP4 / MKV';
+    panel.querySelector('summary').click();
+    $('#autoSpeed').click();
+    $('#preventShade').click();
+    $('input[name="blockedTypes"][value="top"]').click();
+    $('input[name="maxDensity"][value="50"]').click();
+    await waitFor(() => previews.length === 7, 'advanced style preview missing');
+    const advancedPreview = collapsed && panel.open && $('#scrollDuration').disabled && previews[6].data.style;
+    previews[6].resolve(frame);
     return { jumped, staleHistoryIgnored, autoTime, loadingPreview, emptyPreview, previewFailed, timelineReady, layoutFits,
-      viewport, compactFits, fieldsSideBySide, actionsReachable, debounced, staleIgnored,
+      viewport, compactFits, fieldsSideBySide, actionsReachable, debounced, advancedPreview, staleIgnored,
       smoothDefault, fpsOptionsVisible, compactDirectionFits, desktopMenuBelow, keyboardOption, smoothDisabled, smoothRestored,
       rates: { mkvRate, highRate, sourceRate, normalRate },
       started, advanced, cancelled, saved, failed, oldFolderHidden, videoFolderPreserved, folderHiddenDuringRender, folderCleared,
@@ -603,7 +615,10 @@ test('renderer DOM supports controls, dialogs, and download feedback', async t =
       debounced: true, staleIgnored: true, started: true, advanced: true, cancelled: true, saved: true, failed: true,
       oldFolderHidden: true, videoFolderPreserved: true, folderHiddenDuringRender: true, folderCleared: true,
       originalJobNamed: true, oldOutputIgnored: true, xmlOnly: true, assBusy: true, assFailed: true,
-      style: { displayArea: 0.5, fontSize: 48, opacity: 0.8, scrollDuration: 9 }, assSaved: true, localVideo: true,
+      advancedPreview: { displayArea: 0.5, fontSize: 48, opacity: 0.8, scrollDuration: 9, preventShade: true,
+        allowOverlap: false, mergeDuplicates: false, speedMode: 'auto', maxDensity: 50, blockedTypes: ['top'] },
+      style: { displayArea: 0.5, fontSize: 48, opacity: 0.8, scrollDuration: 9, preventShade: false,
+        allowOverlap: false, mergeDuplicates: false, speedMode: 'fixed', maxDensity: 0, blockedTypes: [] }, assSaved: true, localVideo: true,
       basMkvHint: true, basClearedHint: true
     });
   } finally {

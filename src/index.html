@@ -274,6 +274,30 @@
                 <label for="scrollDuration">滚动时长 <output for="scrollDuration">9 秒</output></label>
                 <input id="scrollDuration" type="range" min="6" max="14" value="9" />
               </div>
+              <details class="studio-advanced">
+                <summary>高级排版与过滤</summary>
+                <div class="studio-switches">
+                  <label><input type="checkbox" id="preventShade" /> 防挡字幕（15%）</label>
+                  <label><input type="checkbox" id="allowOverlap" /> 允许重叠</label>
+                  <label><input type="checkbox" id="mergeDuplicates" /> 合并重复弹幕</label>
+                  <label><input type="checkbox" id="autoSpeed" /> 视口自适应速度</label>
+                </div>
+                <div class="studio-chips" role="group" aria-label="屏蔽类型">
+                  屏蔽
+                  <label><input type="checkbox" name="blockedTypes" value="top" />顶部</label>
+                  <label><input type="checkbox" name="blockedTypes" value="bottom" />底部</label>
+                  <label><input type="checkbox" name="blockedTypes" value="reverse" />逆向</label>
+                  <label><input type="checkbox" name="blockedTypes" value="color" />彩色</label>
+                  <label><input type="checkbox" name="blockedTypes" value="special" />高级</label>
+                </div>
+                <div class="studio-chips" role="radiogroup" aria-label="同屏上限">
+                  同屏上限
+                  <label><input type="radio" name="maxDensity" value="0" checked />不限</label>
+                  <label><input type="radio" name="maxDensity" value="50" />50</label>
+                  <label><input type="radio" name="maxDensity" value="100" />100</label>
+                  <label><input type="radio" name="maxDensity" value="200" />200</label>
+                </div>
+              </details>
             </div>
             <div class="input-card studio-preview">
               <h2>单帧预览</h2>
