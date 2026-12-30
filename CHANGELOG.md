@@ -4,12 +4,18 @@
 
 ### 简体中文
 
+- 加快长视频弹幕压制。符合分段条件的 MP4/MOV 优先读取容器时间表来判断帧率。修改弹幕样式后再次导出时，可复用同一视频的探测结果。
+- 修复音频长于画面时尾段导出失败的问题。硬件编码失败或切回单进程前会清理废弃分段，减少临时磁盘占用。软件编码最多同时处理 12 段，并根据字幕大小和可用内存调整并发数。
+- 改进 Windows 下的文件占用重试和进程清理，修复部分 Intel QSV、AMD AMF 初始化失败后无法切换到软件编码的问题。
 - 弹幕工坊新增高级排版与过滤选项，支持防挡字幕、允许重叠、合并重复弹幕、自适应滚动速度、类型屏蔽和同屏上限。
 - 改进长视频弹幕分段下载与 XML 元数据保留，修复显示区域比例、竖屏字号、组合表情宽度和弹幕碰撞问题。
 - 修复 `/x/v2/dm/web/view` Protobuf 下载（避免因 HTTP 404 回退至旧版 `list.so`）与 `.BIN` 特殊弹幕 CDN 链接；改进 Mode 7 脏 JSON 解析、SVG `A`/`a` 弧线、`\fry` 旋转符号、HTML5 舞台自动识别、首尾空格保留及裁剪路径预算，以及 Mode 9 BAS 语法、路径填充与宽高比、3D 旋转和 `special` 类型屏蔽。
 
 ### English
 
+- Sped up long video exports. For MP4 and MOV files eligible for segmented encoding, BiliGo checks container timing tables first and reuses frame rate results when you change danmaku styles.
+- Fixed final segment failures when audio outlasts video. BiliGo now removes discarded segments before retrying and limits software encoding to 12 concurrent segments, adjusting for subtitle size and available memory.
+- Improved retries for locked files and process cleanup on Windows. Fixed software fallback after certain Intel QSV and AMD AMF initialization failures.
 - Added advanced danmaku controls for subtitle protection, overlap, duplicate merging, adaptive speed, type filters, and on-screen limits.
 - Improved segmented downloads for long videos and XML metadata preservation. Fixed display area sizing, portrait font scaling, emoji measurement, and collision handling.
 - Fixed `/x/v2/dm/web/view` Protobuf downloads (avoiding HTTP 404 fallback to legacy `list.so`) and `.BIN` special CDN URLs. Improved Mode 7 dirty JSON parsing, SVG `A`/`a` arcs, `\fry` rotation sign, HTML5 stage auto-detection, leading/trailing space preservation, and clipped path budgets, as well as Mode 9 BAS syntax, path fill and aspect ratio, 3D rotation, and `special` blocking.
