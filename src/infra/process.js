@@ -49,14 +49,30 @@ function killProcessTree(child, { spawnProcess = spawn, forceAfterMs = 1500 } = 
     }, delay);
 
     if (child.exitCode != null || child.signalCode != null) {
-      if (!windows && groupAlive()) signalTree('SIGTERM');
+      if (!groupAlive()) return finish();
+      signalTree('SIGTERM');
       return;
     }
     if (windows && pid) {
       try {
-        const killer = spawnProcess('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true });
-        killer.once('error', () => signalTree('SIGTERM'));
-        killer.once('close', code => { if (code !== 0) signalTree('SIGTERM'); });
+        const killer = spawnProcess('taskkill', ['/pid', String(pid), '/T', '/F'], {
+          windowsHide: true, stdio: 'ignore'
+        });
+        // taskkill can outlive its target. Keep its deadline independent of finish().
+        const helperDeadline = setTimeout(() => {
+          if (killer.exitCode == null && killer.signalCode == null) {
+            try { killer.kill('SIGKILL'); } catch {}
+          }
+        }, delay);
+        helperDeadline.unref?.();
+        killer.once('error', () => {
+          clearTimeout(helperDeadline);
+          signalTree('SIGTERM');
+        });
+        killer.once('close', code => {
+          clearTimeout(helperDeadline);
+          if (code !== 0) signalTree('SIGTERM');
+        });
       } catch { signalTree('SIGTERM'); }
     } else {
       signalTree('SIGTERM');
